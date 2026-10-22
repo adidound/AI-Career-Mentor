@@ -1,6 +1,15 @@
 import streamlit as st
 import pandas as pd
 
+from services.skill_normalizer import normalize_skills
+from services.recommendation_engine import (
+    recommend_career_families,
+)
+from services.career_stage import CAREER_STAGES
+from services.recommendation_explainer import (
+    explain_recommendations,
+)
+
 
 # --------------------------------------------------
 # PAGE CONFIGURATION
@@ -8,316 +17,773 @@ import pandas as pd
 
 st.set_page_config(
     page_title="AI Career Mentor",
-    page_icon="🎓",
-    layout="wide"
+    page_icon="🎯",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 
 # --------------------------------------------------
-# LOAD CAREER DATA
+# CUSTOM CSS
 # --------------------------------------------------
 
-@st.cache_data
-def load_career_data():
-    return pd.read_csv("data/career_data.csv")
-
-
-career_data = load_career_data()
-
-
-# --------------------------------------------------
-# CAREER RECOMMENDATION FUNCTION
-# --------------------------------------------------
-
-def recommend_careers(student_skills, career_data):
-
-    student_skills = {
-        skill.strip().lower()
-        for skill in student_skills
-        if skill.strip()
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background-color: #0B1120;
+        color: #E5E7EB;
     }
 
-    results = []
+    [data-testid="stSidebar"] {
+        background-color: #111827;
+        border-right: 1px solid #263244;
+    }
 
-    for career in career_data["career"].unique():
+    h1, h2, h3 {
+        color: #F8FAFC;
+    }
 
-        career_skills = set(
-            career_data[
-                career_data["career"] == career
-            ]["skill"]
-            .str.strip()
-            .str.lower()
-        )
+    .hero {
+        padding: 24px;
+        border-radius: 16px;
+        background: linear-gradient(
+            120deg, #172554, #123047
+        );
+        border: 1px solid #23445C;
+        margin-bottom: 20px;
+    }
 
-        matched_skills = student_skills.intersection(career_skills)
+    .hero p {
+        color: #CBD5E1;
+        margin-bottom: 0;
+    }
 
-        missing_skills = career_skills - student_skills
+    .metric-card {
+        background: #111827;
+        padding: 18px;
+        border-radius: 12px;
+        border: 1px solid #263244;
+        min-height: 100px;
+    }
 
-        if len(career_skills) > 0:
-            match_percentage = (
-                len(matched_skills) / len(career_skills)
-            ) * 100
-        else:
-            match_percentage = 0
+    .metric-label {
+        color: #94A3B8;
+        font-size: 13px;
+    }
 
-        results.append({
-            "Career": career,
-            "Match": round(match_percentage, 1),
-            "Matched Skills": sorted(matched_skills),
-            "Missing Skills": sorted(missing_skills)
-        })
+    .metric-value {
+        color: #2DD4BF;
+        font-size: 25px;
+        font-weight: 700;
+        margin-top: 5px;
+    }
 
-    results = sorted(
-        results,
-        key=lambda x: x["Match"],
-        reverse=True
-    )
+    .section-note {
+        color: #94A3B8;
+        font-size: 14px;
+    }
 
-    return results
+    div[data-testid="stMetric"] {
+        background: #111827;
+        border: 1px solid #263244;
+        padding: 14px;
+        border-radius: 12px;
+    }
+
+    div[data-testid="stMetricValue"] {
+        color: #2DD4BF;
+    }
+
+    .stButton button {
+        border-radius: 8px;
+        font-weight: 600;
+    }
+
+    div[data-testid="stTabs"] button[aria-selected="true"] {
+        color: #2DD4BF;
+    }
+
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # --------------------------------------------------
 # HEADER
 # --------------------------------------------------
 
-st.title("🎓 AI Career Mentor")
-
 st.markdown(
     """
-    ### Personalized Career Guidance System
-
-    Discover suitable career roles based on your **skills and interests**,
-    identify your **skill gaps**, and understand what you should learn next.
-    """
+    <div class="hero">
+        <h1>🎯 AI Career Mentor</h1>
+        <p>
+            Discover suitable career paths, compare opportunities,
+            and identify the skills you need to develop.
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
-st.divider()
+
+# --------------------------------------------------
+# SIDEBAR: STUDENT PROFILE
+# --------------------------------------------------
+
+with st.sidebar:
+    st.markdown("## 👤 Your Profile")
+    st.caption("Enter your details to generate recommendations.")
+
+    with st.form("student_profile_form"):
+        student_name = st.text_input(
+            "Name",
+            placeholder="Enter your name",
+        )
+
+        education = st.selectbox(
+            "Education",
+            [
+                "Diploma",
+                "Undergraduate",
+                "Postgraduate",
+                "Graduate",
+                "Other",
+            ],
+            index=1,
+        )
+
+        interests = st.text_input(
+            "Career Interests",
+            placeholder="AI, Data Science, Cloud...",
+        )
+
+        skills_text = st.text_area(
+            "Your Skills",
+            placeholder="Python, SQL, Machine Learning",
+            height=120,
+            help="Separate skills with commas.",
+        )
+
+        career_stage = st.selectbox(
+            "Career Stage",
+            CAREER_STAGES,
+        )
+
+        submitted = st.form_submit_button(
+            "Analyze My Profile",
+            use_container_width=True,
+            type="primary",
+        )
 
 
 # --------------------------------------------------
-# STUDENT PROFILE
+# RECOMMENDATION GENERATION
 # --------------------------------------------------
 
-st.header("👤 Student Profile")
+if submitted:
+    raw_skills = [
+        skill.strip()
+        for skill in skills_text.split(",")
+        if skill.strip()
+    ]
 
-col1, col2 = st.columns(2)
+    canonical_skills = normalize_skills(raw_skills)
 
-with col1:
-
-    name = st.text_input(
-        "Student Name",
-        placeholder="Enter your name"
-    )
-
-    education = st.text_input(
-        "Education",
-        placeholder="e.g. B.Tech Computer Engineering"
-    )
-
-
-with col2:
-
-    interests = st.text_input(
-        "Career Interests",
-        placeholder="e.g. Artificial Intelligence, Data Science"
-    )
-
-    skills_input = st.text_input(
-        "Your Skills",
-        placeholder="e.g. Python, SQL, Machine Learning, Pandas"
-    )
-
-
-st.divider()
-
-
-# --------------------------------------------------
-# ANALYZE BUTTON
-# --------------------------------------------------
-
-if st.button(
-    "🚀 Analyze My Career Profile",
-    use_container_width=True
-):
-
-    if not name:
-        st.warning("Please enter your name.")
-
-    elif not skills_input:
-        st.warning("Please enter at least one skill.")
+    if not canonical_skills:
+        st.session_state.pop("career_analysis", None)
+        st.error("Please enter at least one valid skill.")
 
     else:
+        with st.spinner("Analyzing your career profile..."):
+            try:
+                family_results = recommend_career_families(
+                    student_skills=canonical_skills,
+                    student_stage=career_stage,
+                    top_families=20,
+                    roles_per_family=5,
+                )
 
-        student_skills = skills_input.split(",")
+                explanations = explain_recommendations(
+                    family_results
+                )
 
-        recommendations = recommend_careers(
-            student_skills,
-            career_data
+                st.session_state["career_analysis"] = {
+                    "name": student_name,
+                    "education": education,
+                    "interests": interests,
+                    "skills": canonical_skills,
+                    "student_stage": career_stage,
+                    "families": family_results,
+                    "explanations": explanations,
+                }
+
+            except Exception as error:
+                st.error(
+                    "Unable to generate recommendations. "
+                    "Check your project data and service modules."
+                )
+                st.exception(error)
+
+
+# --------------------------------------------------
+# DISPLAY HELPERS
+# --------------------------------------------------
+
+def get_field(record, field, default=None):
+    """Safely retrieve a field from a dictionary or Series."""
+    if isinstance(record, dict):
+        return record.get(field, default)
+
+    if isinstance(record, pd.Series):
+        return record.get(field, default)
+
+    return default
+
+
+def as_dataframe(records):
+    """Convert recommendation records into a DataFrame."""
+    if isinstance(records, pd.DataFrame):
+        return records.copy()
+
+    if records is None:
+        return pd.DataFrame()
+
+    return pd.DataFrame(records)
+
+
+def display_skill_list(skills):
+    """Display a skill list without errors for missing values."""
+    if not skills:
+        st.caption("No skills listed.")
+
+    elif isinstance(skills, str):
+        st.write(skills)
+
+    else:
+        st.write(", ".join(map(str, skills)))
+
+
+def display_role_table(roles):
+    """Display role-level recommendation details."""
+    roles_df = as_dataframe(roles)
+
+    if roles_df.empty:
+        st.info("No role details are available.")
+        return
+
+    desired_columns = [
+        "Career",
+        "Technical Fitness",
+        "Career Suitability",
+        "Family Type",
+        "Family Adjusted Suitability",
+        "Role Level",
+    ]
+
+    available_columns = [
+        column
+        for column in desired_columns
+        if column in roles_df.columns
+    ]
+
+    if available_columns:
+        display_df = roles_df[available_columns].copy()
+
+        score_columns = [
+            "Technical Fitness",
+            "Career Suitability",
+            "Family Adjusted Suitability",
+        ]
+
+        for column in score_columns:
+            if column in display_df.columns:
+                display_df[column] = display_df[column].apply(
+                    lambda value: (
+                        f"{float(value):.1f}%"
+                        if pd.notna(value)
+                        and isinstance(value, (int, float))
+                        else value
+                    )
+                )
+
+        st.dataframe(
+            display_df,
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.dataframe(
+            roles_df,
+            use_container_width=True,
+            hide_index=True,
         )
 
 
-        # --------------------------------------------------
-        # PROFILE SUMMARY
-        # --------------------------------------------------
+# --------------------------------------------------
+# MAIN DASHBOARD
+# --------------------------------------------------
 
-        st.success(
-            f"Profile analyzed successfully for {name}!"
+analysis = st.session_state.get("career_analysis")
+
+if not analysis:
+    st.info(
+        "👈 Enter your profile in the sidebar and click "
+        "**Analyze My Profile** to explore your career options."
+    )
+
+    st.markdown("### How it works")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.markdown("#### 1. Profile")
+        st.write(
+            "Provide your existing skills and career stage."
         )
 
-        st.subheader("📋 Profile Summary")
+    with col2:
+        st.markdown("#### 2. Discover")
+        st.write(
+            "Explore ranked career families and suitable roles."
+        )
 
-        summary_col1, summary_col2, summary_col3 = st.columns(3)
+    with col3:
+        st.markdown("#### 3. Improve")
+        st.write(
+            "Compare career paths and identify skills to develop."
+        )
 
-        with summary_col1:
-            st.metric(
-                "Skills",
-                len([
-                    s for s in student_skills
-                    if s.strip()
-                ])
+    st.stop()
+
+
+# --------------------------------------------------
+# EXTRACT RESULTS
+# --------------------------------------------------
+
+name = analysis["name"]
+education = analysis["education"]
+interests = analysis["interests"]
+skills = analysis["skills"]
+student_stage = analysis["student_stage"]
+
+families_df = as_dataframe(analysis["families"])
+explanations = analysis["explanations"]
+
+if families_df.empty:
+    st.warning(
+        "No career recommendations were generated "
+        "for the submitted profile."
+    )
+    st.stop()
+
+families_df = families_df.sort_values(
+    "Family Score",
+    ascending=False,
+).reset_index(drop=True)
+
+top_family = families_df.iloc[0]
+
+top_family_name = top_family.get(
+    "Role Family",
+    "Not available",
+)
+
+top_family_score = float(
+    top_family.get("Family Score", 0)
+)
+
+best_role = top_family.get(
+    "Best Role",
+    "Not available",
+)
+
+best_role_score = float(
+    top_family.get("Best Role Score", 0)
+)
+
+
+# --------------------------------------------------
+# PROFILE SUMMARY
+# --------------------------------------------------
+
+with st.expander("View Student Profile", expanded=False):
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.write(f"**Name:** {name or 'Not provided'}")
+        st.write(f"**Education:** {education}")
+        st.write(f"**Career Stage:** {career_stage}")
+
+    with col2:
+        st.write(f"**Interests:** {interests or 'Not specified'}")
+        st.write(f"**Skills Provided:** {len(skills)}")
+
+        with st.popover("View Canonical Skills"):
+            display_skill_list(skills)
+
+
+# --------------------------------------------------
+# TABS
+# --------------------------------------------------
+
+overview_tab, compare_tab, gaps_tab = st.tabs(
+    [
+        "📊 Overview",
+        "⚖️ Compare Paths",
+        "🧩 Skill Gaps",
+    ]
+)
+
+
+# ==================================================
+# TAB 1: OVERVIEW
+# ==================================================
+
+with overview_tab:
+    st.subheader("Your Career Overview")
+
+    metric1, metric2, metric3 = st.columns(3)
+
+    with metric1:
+        st.metric(
+            "Top Career Family",
+            top_family_name,
+        )
+
+    with metric2:
+        st.metric(
+            "Family Score",
+            f"{top_family_score:.1f}%",
+        )
+
+    with metric3:
+        st.metric(
+            "Recommended Roles",
+            len(families_df),
+        )
+
+    st.caption(
+        "Scores represent model-based skill alignment and "
+        "career-stage adjustments, not employment probability."
+    )
+
+    st.divider()
+
+    st.markdown("### Career Family Rankings")
+
+    chart_df = families_df[
+        ["Role Family", "Family Score"]
+    ].head(10).copy()
+
+    chart_df = chart_df.set_index("Role Family")
+
+    st.bar_chart(
+        chart_df,
+        horizontal=True,
+    )
+
+    st.markdown("### Top Career Recommendations")
+
+    for index, row in families_df.head(5).iterrows():
+        family_name = row.get(
+            "Role Family",
+            "Unknown Family",
+        )
+
+        family_score = float(
+            row.get("Family Score", 0)
+        )
+
+        recommended_role = row.get(
+            "Best Role",
+            "Not available",
+        )
+
+        role_score = float(
+            row.get("Best Role Score", 0)
+        )
+
+        with st.container(border=True):
+            left, right = st.columns([4, 1])
+
+            with left:
+                st.markdown(
+                    f"**{index + 1}. {family_name}**"
+                )
+                st.write(
+                    f"Best matching role: {recommended_role}"
+                )
+                st.caption(
+                    f"Best role score: {role_score:.1f}%"
+                )
+
+            with right:
+                st.metric(
+                    "Family Score",
+                    f"{family_score:.1f}%",
+                )
+
+            with st.expander("Explore roles in this family"):
+                roles = row.get("Roles", [])
+                display_role_table(roles)
+
+    with st.expander("View All Career Family Scores"):
+        st.dataframe(
+            families_df[
+                [
+                    column
+                    for column in [
+                        "Role Family",
+                        "Family Score",
+                        "Best Role",
+                        "Best Role Score",
+                    ]
+                    if column in families_df.columns
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+
+# ==================================================
+# TAB 2: COMPARE CAREER PATHS
+# ==================================================
+
+with compare_tab:
+    st.subheader("Compare Career Paths")
+
+    family_names = families_df["Role Family"].tolist()
+
+    default_selection = family_names[:2]
+
+    selected_families = st.multiselect(
+        "Select career families to compare",
+        options=family_names,
+        default=default_selection,
+        max_selections=4,
+        help="Select two or more families for a side-by-side comparison.",
+    )
+
+    if not selected_families:
+        st.info("Select career families above to begin comparing.")
+    else:
+        selected_df = families_df[
+            families_df["Role Family"].isin(
+                selected_families
             )
+        ].copy()
 
-        with summary_col2:
-            st.metric(
-                "Career Areas",
-                len(career_data["career"].unique())
-            )
+        comparison_columns = st.columns(
+            len(selected_df)
+        )
 
-        with summary_col3:
-            st.metric(
-                "Top Match",
-                f"{recommendations[0]['Match']}%"
-            )
-
-
-        # --------------------------------------------------
-        # CAREER RECOMMENDATIONS
-        # --------------------------------------------------
-
-        st.divider()
-
-        st.header("🎯 Recommended Career Paths")
-
-        for index, recommendation in enumerate(
-            recommendations,
-            start=1
+        for column, (_, row) in zip(
+            comparison_columns,
+            selected_df.iterrows(),
         ):
+            with column:
+                st.markdown(
+                    f"### {row['Role Family']}"
+                )
 
-            career = recommendation["Career"]
-            match = recommendation["Match"]
+                st.metric(
+                    "Family Score",
+                    f"{float(row['Family Score']):.1f}%",
+                )
 
-            with st.container(border=True):
+                st.write(
+                    f"**Best Role:** "
+                    f"{row.get('Best Role', 'Not available')}"
+                )
 
-                col1, col2 = st.columns([3, 1])
+                st.write(
+                    f"**Best Role Score:** "
+                    f"{float(row.get('Best Role Score', 0)):.1f}%"
+                )
 
-                with col1:
-
-                    st.subheader(
-                        f"{index}. {career}"
+                with st.expander("View Matching Roles"):
+                    display_role_table(
+                        row.get("Roles", [])
                     )
 
-                with col2:
+        st.divider()
 
-                    st.metric(
-                        "Career Fit",
-                        f"{match}%"
-                    )
+        st.markdown("### Score Comparison")
+
+        comparison_chart = selected_df[
+            ["Role Family", "Family Score"]
+        ].set_index("Role Family")
+
+        st.bar_chart(
+            comparison_chart,
+            horizontal=True,
+        )
+
+        st.markdown("### Comparison Table")
+
+        comparison_table = selected_df[
+            [
+                column
+                for column in [
+                    "Role Family",
+                    "Family Score",
+                    "Best Role",
+                    "Best Role Score",
+                ]
+                if column in selected_df.columns
+            ]
+        ].copy()
+
+        st.dataframe(
+            comparison_table,
+            use_container_width=True,
+            hide_index=True,
+        )
 
 
-                # Matched skills
-                matched = recommendation["Matched Skills"]
+# ==================================================
+# TAB 3: SKILL GAPS
+# ==================================================
 
-                if matched:
+with gaps_tab:
+    st.subheader("Skills and Development Areas")
+
+    st.markdown("### Your Current Skill Set")
+
+    st.write(
+        f"You have **{len(skills)} canonical skills** "
+        "in your submitted profile."
+    )
+
+    display_skill_list(skills)
+
+    st.divider()
+
+    st.markdown("### Skills to Develop for Each Career Path")
+
+    if isinstance(explanations, pd.DataFrame):
+        explanation_records = explanations.to_dict(
+            orient="records"
+        )
+    elif isinstance(explanations, list):
+        explanation_records = explanations
+    else:
+        explanation_records = []
+
+    if not explanation_records:
+        st.info(
+            "No skill-gap explanations are available "
+            "for the current recommendations."
+        )
+
+    else:
+        selected_gap_family = st.selectbox(
+            "Choose a career family",
+            options=family_names,
+            key="gap_family_selector",
+        )
+
+        matching_explanation = next(
+            (
+                item
+                for item in explanation_records
+                if get_field(item, "Role Family")
+                == selected_gap_family
+            ),
+            None,
+        )
+
+        if matching_explanation:
+            st.markdown(
+                f"### {get_field(matching_explanation, 'Role Family', 'Career Family')}"
+            )
+
+            best_role_explanation = get_field(
+                matching_explanation,
+                "Best Role",
+                "Not available",
+            )
+
+            st.write(
+                f"**Suggested Role:** {best_role_explanation}"
+            )
+
+            alignment = get_field(
+                matching_explanation,
+                "Skill Alignment",
+            )
+
+            if alignment is not None:
+                st.write(
+                    f"**Skill Alignment:** {alignment}"
+                )
+
+            why_it_fits = get_field(
+            matching_explanation,
+                "Why It Fits",
+                ""
+            )
+
+            st.markdown("#### Why This Path Fits")
+
+            if isinstance(why_it_fits, str) and why_it_fits.strip():
+                st.write(why_it_fits)
+
+            elif isinstance(why_it_fits, (list, tuple, set)):
+                matched_skills = [
+                    str(skill)
+                    for skill in why_it_fits
+                    if skill
+                ]
+
+                if matched_skills:
+                    skill_text = ", ".join(matched_skills)
 
                     st.write(
-                        "✅ **Matching Skills:** "
-                        + ", ".join(
-                            skill.title()
-                            for skill in matched
-                        )
+                        f"Your profile aligns with this career path "
+                        f"because you already have relevant skills in "
+                        f"{skill_text}. These provide a starting point "
+                        f"for developing the additional skills required "
+                        f"for this career."
                     )
-
                 else:
-
                     st.write(
-                        "✅ **Matching Skills:** None"
+                        "Your current profile shows limited direct skill "
+                        "alignment with this career path. Focus on the "
+                        "recommended development skills below."
                     )
 
-
-                # Missing skills
-
-                missing = recommendation["Missing Skills"]
-
-                if missing:
-
-                    st.write(
-                        "❌ **Skill Gaps:** "
-                        + ", ".join(
-                            skill.title()
-                            for skill in missing
-                        )
-                    )
-
-
-        # --------------------------------------------------
-        # TOP CAREER ANALYSIS
-        # --------------------------------------------------
-
-        top_career = recommendations[0]
-
-        st.divider()
-
-        st.header(
-            f"🔍 Detailed Analysis — {top_career['Career']}"
-        )
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-
-            st.subheader("✅ Skills You Already Have")
-
-            for skill in top_career["Matched Skills"]:
-
+            else:
                 st.write(
-                    f"✓ {skill.title()}"
+                    "This career path is evaluated using your current "
+                    "skills and the project's role-skill profiles. "
+                    "Review the recommended development skills below "
+                    "to identify areas for improvement."
                 )
 
+            development_skills = get_field(
+                matching_explanation,
+                "Skills To Develop",
+                [],
+            )
 
-        with col2:
+            st.markdown("#### Recommended Skills to Develop")
+            display_skill_list(development_skills)
 
-            st.subheader("📚 Skills You Need")
-
-            for skill in top_career["Missing Skills"]:
-
-                st.write(
-                    f"→ {skill.title()}"
-                )
-
-
-        # --------------------------------------------------
-        # EXPLANATION
-        # --------------------------------------------------
-
-        st.divider()
-
-        st.header("💡 Why This Career?")
-
-        st.write(
-            f"**{top_career['Career']}** is currently the "
-            f"highest-ranked career based on your existing "
-            f"skill coverage."
-        )
-
-        st.write(
-            f"You currently match "
-            f"**{len(top_career['Matched Skills'])}** "
-            f"of the required skills."
-        )
-
-        st.write(
-            f"There are "
-            f"**{len(top_career['Missing Skills'])}** "
-            f"identified skills that you can develop "
-            f"to improve your career fit."
-        )
+        else:
+            st.info(
+                "An explanation is not available for this family."
+            )
+# --------------------------------------------------
+# FOOTER
+# --------------------------------------------------
+st.divider()
+st.caption(
+    "AI Career Mentor | Career recommendations are based on "
+    "your submitted skills, career stage, and the project's "
+    "role-skill data. Use these results as guidance rather "
+    "than a guarantee of career outcomes."
+)
