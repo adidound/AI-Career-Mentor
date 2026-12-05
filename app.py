@@ -2,6 +2,10 @@ import streamlit as st
 import pandas as pd
 
 from services.skill_normalizer import normalize_skills
+from services.resume_pdf_extractor import extract_pdf_pages
+from services.resume_parser import parse_resume_pages
+from services.resume_skill_extractor import extract_resume_skills
+from services.candidate_profile import build_candidate_profile
 from services.recommendation_engine import (
     recommend_career_families,
 )
@@ -136,6 +140,21 @@ with st.sidebar:
     st.markdown("## 👤 Your Profile")
     st.caption("Enter your details to generate recommendations.")
 
+    profile_source = st.radio(
+        "Profile source",
+        ["Manual entry", "Resume PDF"],
+        horizontal=True,
+        key="profile_source",
+    )
+
+    resume_file = None
+    if profile_source == "Resume PDF":
+        resume_file = st.file_uploader(
+            "Upload your resume",
+            type=["pdf"],
+            help="Text-based PDFs are supported; scanned PDFs are not.",
+        )
+
     with st.form("student_profile_form"):
         student_name = st.text_input(
             "Name",
@@ -159,12 +178,14 @@ with st.sidebar:
             placeholder="AI, Data Science, Cloud...",
         )
 
-        skills_text = st.text_area(
-            "Your Skills",
-            placeholder="Python, SQL, Machine Learning",
-            height=120,
-            help="Separate skills with commas.",
-        )
+        skills_text = ""
+        if profile_source == "Manual entry":
+            skills_text = st.text_area(
+                "Your Skills",
+                placeholder="Python, SQL, Machine Learning",
+                height=120,
+                help="Separate skills with commas.",
+            )
 
         career_stage = st.selectbox(
             "Career Stage",
@@ -183,17 +204,47 @@ with st.sidebar:
 # --------------------------------------------------
 
 if submitted:
-    raw_skills = [
-        skill.strip()
-        for skill in skills_text.split(",")
-        if skill.strip()
-    ]
+    candidate_profile = None
+    resume_processing_failed = False
 
-    canonical_skills = normalize_skills(raw_skills)
+    if profile_source == "Manual entry":
+        raw_skills = [
+            skill.strip()
+            for skill in skills_text.split(",")
+            if skill.strip()
+        ]
+        canonical_skills = normalize_skills(raw_skills)
+    elif resume_file is None:
+        canonical_skills = []
+        resume_processing_failed = True
+        st.error("Upload a resume PDF before analyzing your profile.")
+    else:
+        try:
+            pages = extract_pdf_pages(resume_file.getvalue())
+            parsed_pages = parse_resume_pages(pages)
+            extracted_skill_mentions = extract_resume_skills(parsed_pages)
+            candidate_profile = build_candidate_profile(
+                extracted_skill_mentions,
+                name=student_name,
+                education=education,
+                interests=interests,
+            )
+            canonical_skills = candidate_profile["canonical_skills"]
+        except ValueError as error:
+            canonical_skills = []
+            resume_processing_failed = True
+            st.session_state.pop("career_analysis", None)
+            st.error(str(error))
 
     if not canonical_skills:
         st.session_state.pop("career_analysis", None)
-        st.error("Please enter at least one valid skill.")
+        if profile_source == "Manual entry":
+            st.error("Please enter at least one valid skill.")
+        elif not resume_processing_failed:
+            st.error(
+                "No supported skills were found in this resume. "
+                "Try a text-based PDF with a skills section."
+            )
 
     else:
         with st.spinner("Analyzing your career profile..."):
@@ -214,6 +265,8 @@ if submitted:
                     "education": education,
                     "interests": interests,
                     "skills": canonical_skills,
+                    "profile_source": profile_source,
+                    "candidate_profile": candidate_profile,
                     "student_stage": career_stage,
                     "families": family_results,
                     "explanations": explanations,
@@ -367,6 +420,8 @@ education = analysis["education"]
 interests = analysis["interests"]
 skills = analysis["skills"]
 student_stage = analysis["student_stage"]
+profile_source = analysis.get("profile_source", "Manual entry")
+candidate_profile = analysis.get("candidate_profile")
 
 families_df = as_dataframe(analysis["families"])
 explanations = analysis["explanations"]
@@ -415,6 +470,7 @@ with st.expander("View Student Profile", expanded=False):
         st.write(f"**Name:** {name or 'Not provided'}")
         st.write(f"**Education:** {education}")
         st.write(f"**Career Stage:** {career_stage}")
+        st.write(f"**Profile Source:** {profile_source}")
 
     with col2:
         st.write(f"**Interests:** {interests or 'Not specified'}")
@@ -422,6 +478,28 @@ with st.expander("View Student Profile", expanded=False):
 
         with st.popover("View Canonical Skills"):
             display_skill_list(skills)
+
+    if candidate_profile:
+        with st.expander("View Resume Skill Evidence"):
+            for skill_record in candidate_profile["skills"]:
+                st.markdown(
+                    f"**{skill_record['canonical_skill']}**"
+                    + (
+                        f" — {skill_record['proficiency']}"
+                        if skill_record["proficiency"]
+                        else ""
+                    )
+                )
+                st.caption(
+                    "Extracted as: "
+                    + ", ".join(skill_record["extracted_skills"])
+                )
+                for evidence in skill_record["evidence"]:
+                    st.caption(
+                        f"Page {evidence['page']} · "
+                        f"{evidence['section'].title()}"
+                    )
+                    st.write(evidence["excerpt"])
 
 
 # --------------------------------------------------
