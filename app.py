@@ -1,23 +1,23 @@
-import streamlit as st
+from __future__ import annotations
+
+import html
+
 import pandas as pd
+import streamlit as st
 
-from services.skill_normalizer import normalize_skills
-from services.resume_pdf_extractor import extract_pdf_pages
-from services.resume_parser import parse_resume_pages
-from services.resume_skill_extractor import extract_resume_skills
 from services.candidate_profile import build_candidate_profile
-from services.recommendation_engine import (
-    recommend_career_families,
-)
 from services.career_stage import CAREER_STAGES
-from services.recommendation_explainer import (
-    explain_recommendations,
-)
+from services.recommendation_engine import recommend_career_families
+from services.recommendation_explainer import explain_recommendations
+from services.resume_parser import parse_resume_pages
+from services.resume_pdf_extractor import extract_pdf_pages
+from services.resume_skill_extractor import extract_resume_skills
+from services.skill_classifier import classify_skill
+from services.skill_normalizer import normalize_skills
+from ui.layout import render_page_header
+from ui.sidebar import render_sidebar
+from ui.theme import apply_theme
 
-
-# --------------------------------------------------
-# PAGE CONFIGURATION
-# --------------------------------------------------
 
 st.set_page_config(
     page_title="AI Career Mentor",
@@ -26,187 +26,92 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-
-# --------------------------------------------------
-# CUSTOM CSS
-# --------------------------------------------------
-
-st.markdown(
-    """
-    <style>
-    .stApp {
-        background-color: #0B1120;
-        color: #E5E7EB;
-    }
-
-    [data-testid="stSidebar"] {
-        background-color: #111827;
-        border-right: 1px solid #263244;
-    }
-
-    h1, h2, h3 {
-        color: #F8FAFC;
-    }
-
-    .hero {
-        padding: 24px;
-        border-radius: 16px;
-        background: linear-gradient(
-            120deg, #172554, #123047
-        );
-        border: 1px solid #23445C;
-        margin-bottom: 20px;
-    }
-
-    .hero p {
-        color: #CBD5E1;
-        margin-bottom: 0;
-    }
-
-    .metric-card {
-        background: #111827;
-        padding: 18px;
-        border-radius: 12px;
-        border: 1px solid #263244;
-        min-height: 100px;
-    }
-
-    .metric-label {
-        color: #94A3B8;
-        font-size: 13px;
-    }
-
-    .metric-value {
-        color: #2DD4BF;
-        font-size: 25px;
-        font-weight: 700;
-        margin-top: 5px;
-    }
-
-    .section-note {
-        color: #94A3B8;
-        font-size: 14px;
-    }
-
-    div[data-testid="stMetric"] {
-        background: #111827;
-        border: 1px solid #263244;
-        padding: 14px;
-        border-radius: 12px;
-    }
-
-    div[data-testid="stMetricValue"] {
-        color: #2DD4BF;
-    }
-
-    .stButton button {
-        border-radius: 8px;
-        font-weight: 600;
-    }
-
-    div[data-testid="stTabs"] button[aria-selected="true"] {
-        color: #2DD4BF;
-    }
-
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+PAGE_DESCRIPTIONS = {
+    "Overview": "A personalized view of your career direction and next steps.",
+    "My Profile": "Build or update your profile to personalize career guidance.",
+    "Career Matches": "Explore career families and roles ranked against your profile.",
+    "Skill Gap Analysis": "Compare your current skills with skills required for matched roles.",
+    "Learning Roadmap": "Turn prioritized skill gaps into a focused development path.",
+    "Career Insights": "Understand the strongest signals in your career recommendations.",
+}
+EDUCATION_OPTIONS = [
+    "Diploma",
+    "Undergraduate",
+    "Postgraduate",
+    "Graduate",
+    "Other",
+]
+PROFILE_DEFAULTS = {
+    "name": "",
+    "education": "Undergraduate",
+    "interests": "",
+    "skills": "",
+    "career_stage": CAREER_STAGES[0],
+    "profile_source": "Manual entry",
+    "resume_bytes": None,
+}
 
 
-# --------------------------------------------------
-# HEADER
-# --------------------------------------------------
+def initialize_profile_state() -> None:
+    if "profile_draft" not in st.session_state:
+        st.session_state["profile_draft"] = PROFILE_DEFAULTS.copy()
 
-st.markdown(
-    """
-    <div class="hero">
-        <h1>🎯 AI Career Mentor</h1>
-        <p>
-            Discover suitable career paths, compare opportunities,
-            and identify the skills you need to develop.
-        </p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+    draft = st.session_state["profile_draft"]
+    for widget_key, draft_key in (
+        ("profile_name", "name"),
+        ("profile_education", "education"),
+        ("profile_interests", "interests"),
+        ("profile_skills", "skills"),
+        ("profile_career_stage", "career_stage"),
+        ("profile_source", "profile_source"),
+    ):
+        st.session_state[widget_key] = draft[draft_key]
+
+    if "active_page" not in st.session_state:
+        st.session_state["active_page"] = "Overview"
+    if "last_rendered_page" not in st.session_state:
+        st.session_state["last_rendered_page"] = "Overview"
 
 
-# --------------------------------------------------
-# SIDEBAR: STUDENT PROFILE
-# --------------------------------------------------
+def save_profile_draft() -> None:
+    """Keep editable profile fields when navigation changes pages."""
+    if st.session_state.get("last_rendered_page") != "My Profile":
+        return
 
-with st.sidebar:
-    st.markdown("## 👤 Your Profile")
-    st.caption("Enter your details to generate recommendations.")
+    draft = st.session_state["profile_draft"]
+    for widget_key, draft_key in (
+        ("profile_name", "name"),
+        ("profile_education", "education"),
+        ("profile_interests", "interests"),
+        ("profile_skills", "skills"),
+        ("profile_career_stage", "career_stage"),
+        ("profile_source", "profile_source"),
+    ):
+        if widget_key in st.session_state:
+            draft[draft_key] = st.session_state[widget_key]
 
-    profile_source = st.radio(
-        "Profile source",
-        ["Manual entry", "Resume PDF"],
-        horizontal=True,
-        key="profile_source",
+
+def save_resume_upload() -> None:
+    uploaded_file = st.session_state.get("profile_resume_upload")
+    st.session_state["profile_draft"]["resume_bytes"] = (
+        uploaded_file.getvalue() if uploaded_file is not None else None
     )
 
-    resume_file = None
-    if profile_source == "Resume PDF":
-        resume_file = st.file_uploader(
-            "Upload your resume",
-            type=["pdf"],
-            help="Text-based PDFs are supported; scanned PDFs are not.",
-        )
 
-    with st.form("student_profile_form"):
-        student_name = st.text_input(
-            "Name",
-            placeholder="Enter your name",
-        )
-
-        education = st.selectbox(
-            "Education",
-            [
-                "Diploma",
-                "Undergraduate",
-                "Postgraduate",
-                "Graduate",
-                "Other",
-            ],
-            index=1,
-        )
-
-        interests = st.text_input(
-            "Career Interests",
-            placeholder="AI, Data Science, Cloud...",
-        )
-
-        skills_text = ""
-        if profile_source == "Manual entry":
-            skills_text = st.text_area(
-                "Your Skills",
-                placeholder="Python, SQL, Machine Learning",
-                height=120,
-                help="Separate skills with commas.",
-            )
-
-        career_stage = st.selectbox(
-            "Career Stage",
-            CAREER_STAGES,
-        )
-
-        submitted = st.form_submit_button(
-            "Analyze My Profile",
-            use_container_width=True,
-            type="primary",
-        )
+def navigate_to(page: str) -> None:
+    st.session_state["active_page"] = page
 
 
-# --------------------------------------------------
-# RECOMMENDATION GENERATION
-# --------------------------------------------------
-
-if submitted:
+def generate_profile_analysis(
+    student_name: str,
+    education: str,
+    interests: str,
+    profile_source: str,
+    skills_text: str,
+    resume_bytes: bytes | None,
+    career_stage: str,
+) -> dict:
     candidate_profile = None
-    resume_processing_failed = False
-
     if profile_source == "Manual entry":
         raw_skills = [
             skill.strip()
@@ -214,116 +119,88 @@ if submitted:
             if skill.strip()
         ]
         canonical_skills = normalize_skills(raw_skills)
-    elif resume_file is None:
-        canonical_skills = []
-        resume_processing_failed = True
-        st.error("Upload a resume PDF before analyzing your profile.")
+        if not canonical_skills:
+            raise ValueError("Please enter at least one valid skill.")
     else:
-        try:
-            pages = extract_pdf_pages(resume_file.getvalue())
-            parsed_pages = parse_resume_pages(pages)
-            extracted_skill_mentions = extract_resume_skills(parsed_pages)
-            candidate_profile = build_candidate_profile(
-                extracted_skill_mentions,
-                name=student_name,
-                education=education,
-                interests=interests,
-            )
-            canonical_skills = candidate_profile["canonical_skills"]
-        except ValueError as error:
-            canonical_skills = []
-            resume_processing_failed = True
-            st.session_state.pop("career_analysis", None)
-            st.error(str(error))
-
-    if not canonical_skills:
-        st.session_state.pop("career_analysis", None)
-        if profile_source == "Manual entry":
-            st.error("Please enter at least one valid skill.")
-        elif not resume_processing_failed:
-            st.error(
+        if not resume_bytes:
+            raise ValueError("Upload a resume PDF before analyzing your profile.")
+        pages = extract_pdf_pages(resume_bytes)
+        parsed_pages = parse_resume_pages(pages)
+        extracted_skill_mentions = extract_resume_skills(parsed_pages)
+        candidate_profile = build_candidate_profile(
+            extracted_skill_mentions,
+            name=student_name,
+            education=education,
+            interests=interests,
+        )
+        canonical_skills = candidate_profile["canonical_skills"]
+        if not canonical_skills:
+            raise ValueError(
                 "No supported skills were found in this resume. "
                 "Try a text-based PDF with a skills section."
             )
 
-    else:
-        with st.spinner("Analyzing your career profile..."):
-            try:
-                family_results = recommend_career_families(
-                    student_skills=canonical_skills,
-                    student_stage=career_stage,
-                    top_families=20,
-                    roles_per_family=5,
-                )
-
-                explanations = explain_recommendations(
-                    family_results
-                )
-
-                st.session_state["career_analysis"] = {
-                    "name": student_name,
-                    "education": education,
-                    "interests": interests,
-                    "skills": canonical_skills,
-                    "profile_source": profile_source,
-                    "candidate_profile": candidate_profile,
-                    "student_stage": career_stage,
-                    "families": family_results,
-                    "explanations": explanations,
-                }
-
-            except Exception as error:
-                st.error(
-                    "Unable to generate recommendations. "
-                    "Check your project data and service modules."
-                )
-                st.exception(error)
+    family_results = recommend_career_families(
+        student_skills=canonical_skills,
+        student_stage=career_stage,
+        top_families=20,
+        roles_per_family=5,
+    )
+    return {
+        "name": student_name,
+        "education": education,
+        "interests": interests,
+        "skills": canonical_skills,
+        "profile_source": profile_source,
+        "candidate_profile": candidate_profile,
+        "student_stage": career_stage,
+        "families": family_results,
+        "explanations": explain_recommendations(family_results),
+    }
 
 
-# --------------------------------------------------
-# DISPLAY HELPERS
-# --------------------------------------------------
-
-def get_field(record, field, default=None):
-    """Safely retrieve a field from a dictionary or Series."""
-    if isinstance(record, dict):
-        return record.get(field, default)
-
-    if isinstance(record, pd.Series):
-        return record.get(field, default)
-
-    return default
-
-
-def as_dataframe(records):
-    """Convert recommendation records into a DataFrame."""
+def as_dataframe(records) -> pd.DataFrame:
     if isinstance(records, pd.DataFrame):
         return records.copy()
-
     if records is None:
         return pd.DataFrame()
-
     return pd.DataFrame(records)
 
 
-def display_skill_list(skills):
-    """Display a skill list without errors for missing values."""
+def get_field(record, field, default=None):
+    if isinstance(record, dict):
+        return record.get(field, default)
+    if isinstance(record, pd.Series):
+        return record.get(field, default)
+    return default
+
+
+def display_skill_list(skills) -> None:
     if not skills:
         st.caption("No skills listed.")
+        return
 
-    elif isinstance(skills, str):
-        st.write(skills)
+    if isinstance(skills, str):
+        skills = [skill.strip() for skill in skills.split(",") if skill.strip()]
 
+    pills = "".join(
+        f'<span class="acm-skill-pill">{html.escape(str(skill))}</span>'
+        for skill in skills
+        if skill
+    )
+    if pills:
+        st.markdown(
+            f'<div class="acm-skill-list">{pills}</div>',
+            unsafe_allow_html=True,
+        )
     else:
-        st.write(", ".join(map(str, skills)))
+        st.caption("No skills listed.")
 
 
-def display_role_table(roles):
-    """Display role-level recommendation details."""
+def display_role_table(roles) -> None:
     roles_df = as_dataframe(roles)
-
     if roles_df.empty:
-        st.info("No role details are available.")
+        st.info("No role details are available for this career family.")
         return
 
     desired_columns = [
@@ -334,534 +211,656 @@ def display_role_table(roles):
         "Family Adjusted Suitability",
         "Role Level",
     ]
-
     available_columns = [
-        column
-        for column in desired_columns
-        if column in roles_df.columns
+        column for column in desired_columns if column in roles_df.columns
     ]
+    display_df = roles_df[available_columns].copy()
+    if "Role Level" in display_df.columns:
+        unspecified_levels = display_df["Role Level"].map(
+            lambda value: (
+                pd.isna(value)
+                or str(value).strip().casefold() in {"", "unspecified"}
+            )
+        )
+        if unspecified_levels.all():
+            display_df = display_df.drop(columns=["Role Level"])
+        else:
+            display_df.loc[
+                unspecified_levels, "Role Level"
+            ] = "__ACM_ROLE_LEVEL_DASH__"
 
-    if available_columns:
-        display_df = roles_df[available_columns].copy()
-
-        score_columns = [
-            "Technical Fitness",
-            "Career Suitability",
-            "Family Adjusted Suitability",
-        ]
-
-        for column in score_columns:
-            if column in display_df.columns:
-                display_df[column] = display_df[column].apply(
-                    lambda value: (
-                        f"{float(value):.1f}%"
-                        if pd.notna(value)
-                        and isinstance(value, (int, float))
-                        else value
-                    )
+    score_columns = [
+        "Technical Fitness",
+        "Career Suitability",
+        "Family Adjusted Suitability",
+    ]
+    for column in score_columns:
+        if column in display_df.columns:
+            display_df[column] = display_df[column].apply(
+                lambda value: (
+                    f"{float(value):.1f}%"
+                    if pd.notna(value) and isinstance(value, (int, float))
+                    else value
                 )
+            )
+    table_html = display_df.to_html(
+        classes="acm-data-table",
+        index=False,
+        escape=True,
+        border=0,
+    )
+    table_html = table_html.replace(
+        "__ACM_ROLE_LEVEL_DASH__",
+        "&#8212;",
+    )
+    st.markdown(table_html, unsafe_allow_html=True)
 
-        st.dataframe(
-            display_df,
-            use_container_width=True,
-            hide_index=True,
-        )
-    else:
-        st.dataframe(
-            roles_df,
-            use_container_width=True,
-            hide_index=True,
-        )
 
-
-# --------------------------------------------------
-# MAIN DASHBOARD
-# --------------------------------------------------
-
-analysis = st.session_state.get("career_analysis")
-
-if not analysis:
-    st.info(
-        "👈 Enter your profile in the sidebar and click "
-        "**Analyze My Profile** to explore your career options."
+def render_hero(title: str, message: str, kicker: str = "CAREER INTELLIGENCE") -> None:
+    st.markdown(
+        f"""
+        <section class="acm-hero">
+            <div class="acm-hero-kicker">{html.escape(kicker)}</div>
+            <h2>{html.escape(title)}</h2>
+            <p>{html.escape(message)}</p>
+        </section>
+        """,
+        unsafe_allow_html=True,
     )
 
-    st.markdown("### How it works")
 
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.markdown("#### 1. Profile")
-        st.write(
-            "Provide your existing skills and career stage."
-        )
-
-    with col2:
-        st.markdown("#### 2. Discover")
-        st.write(
-            "Explore ranked career families and suitable roles."
-        )
-
-    with col3:
-        st.markdown("#### 3. Improve")
-        st.write(
-            "Compare career paths and identify skills to develop."
-        )
-
-    st.stop()
-
-
-# --------------------------------------------------
-# EXTRACT RESULTS
-# --------------------------------------------------
-
-name = analysis["name"]
-education = analysis["education"]
-interests = analysis["interests"]
-skills = analysis["skills"]
-student_stage = analysis["student_stage"]
-profile_source = analysis.get("profile_source", "Manual entry")
-candidate_profile = analysis.get("candidate_profile")
-
-families_df = as_dataframe(analysis["families"])
-explanations = analysis["explanations"]
-
-if families_df.empty:
-    st.warning(
-        "No career recommendations were generated "
-        "for the submitted profile."
+def render_onboarding() -> None:
+    render_hero(
+        "Your next chapter starts with your skills.",
+        "Create a profile to uncover career families that fit, understand "
+        "the skills that set you apart, and see what to build next.",
+        "WELCOME TO AI CAREER MENTOR",
     )
-    st.stop()
-
-families_df = families_df.sort_values(
-    "Family Score",
-    ascending=False,
-).reset_index(drop=True)
-
-top_family = families_df.iloc[0]
-
-top_family_name = top_family.get(
-    "Role Family",
-    "Not available",
-)
-
-top_family_score = float(
-    top_family.get("Family Score", 0)
-)
-
-best_role = top_family.get(
-    "Best Role",
-    "Not available",
-)
-
-best_role_score = float(
-    top_family.get("Best Role Score", 0)
-)
+    st.markdown("### A clearer path, built around you")
+    first, second, third = st.columns(3)
+    with first:
+        st.markdown("#### 01 · Discover")
+        st.write("Explore career families and roles ranked from your profile.")
+    with second:
+        st.markdown("#### 02 · Understand")
+        st.write("See where your existing skills align and where gaps remain.")
+    with third:
+        st.markdown("#### 03 · Develop")
+        st.write("Use prioritized learning targets to guide your next steps.")
+    st.button(
+        "Create your profile",
+        type="primary",
+        on_click=navigate_to,
+        args=("My Profile",),
+        key="onboarding_profile",
+    )
 
 
-# --------------------------------------------------
-# PROFILE SUMMARY
-# --------------------------------------------------
-
-with st.expander("View Student Profile", expanded=False):
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.write(f"**Name:** {name or 'Not provided'}")
-        st.write(f"**Education:** {education}")
-        st.write(f"**Career Stage:** {career_stage}")
-        st.write(f"**Profile Source:** {profile_source}")
-
-    with col2:
-        st.write(f"**Interests:** {interests or 'Not specified'}")
-        st.write(f"**Skills Provided:** {len(skills)}")
-
-        with st.popover("View Canonical Skills"):
-            display_skill_list(skills)
-
-    if candidate_profile:
-        with st.expander("View Resume Skill Evidence"):
-            for skill_record in candidate_profile["skills"]:
-                st.markdown(
-                    f"**{skill_record['canonical_skill']}**"
-                    + (
-                        f" — {skill_record['proficiency']}"
-                        if skill_record["proficiency"]
-                        else ""
-                    )
-                )
-                st.caption(
-                    "Extracted as: "
-                    + ", ".join(skill_record["extracted_skills"])
-                )
-                for evidence in skill_record["evidence"]:
-                    st.caption(
-                        f"Page {evidence['page']} · "
-                        f"{evidence['section'].title()}"
-                    )
-                    st.write(evidence["excerpt"])
-
-
-# --------------------------------------------------
-# TABS
-# --------------------------------------------------
-
-overview_tab, compare_tab, gaps_tab = st.tabs(
-    [
-        "📊 Overview",
-        "⚖️ Compare Paths",
-        "🧩 Skill Gaps",
-    ]
-)
-
-
-# ==================================================
-# TAB 1: OVERVIEW
-# ==================================================
-
-with overview_tab:
-    st.subheader("Your Career Overview")
-
-    metric1, metric2, metric3 = st.columns(3)
-
-    with metric1:
-        st.metric(
-            "Top Career Family",
-            top_family_name,
-        )
-
-    with metric2:
-        st.metric(
-            "Family Score",
-            f"{top_family_score:.1f}%",
-        )
-
-    with metric3:
-        st.metric(
-            "Recommended Roles",
-            len(families_df),
-        )
-
+def render_profile(analysis) -> None:
+    st.markdown("### Build your career profile")
     st.caption(
-        "Scores represent model-based skill alignment and "
-        "career-stage adjustments, not employment probability."
+        "Add your background and skills manually, or let us identify skills "
+        "from a text-based PDF resume."
     )
-
-    st.divider()
-
-    st.markdown("### Career Family Rankings")
-
-    chart_df = families_df[
-        ["Role Family", "Family Score"]
-    ].head(10).copy()
-
-    chart_df = chart_df.set_index("Role Family")
-
-    st.bar_chart(
-        chart_df,
+    st.markdown("#### Choose how to add your skills")
+    profile_source = st.radio(
+        "How would you like to add your skills?",
+        ["Manual entry", "Resume PDF"],
         horizontal=True,
+        key="profile_source",
+        on_change=save_profile_draft,
     )
 
-    st.markdown("### Top Career Recommendations")
+    resume_file = None
+    if profile_source == "Resume PDF":
+        with st.container(border=True):
+            st.markdown("#### Resume PDF")
+            st.caption(
+                "Upload a text-based PDF. Scanned image-only resumes are not supported."
+            )
+            resume_file = st.file_uploader(
+                "Choose a resume",
+                type=["pdf"],
+                help="Text-based PDFs are supported; scanned PDFs are not.",
+                key="profile_resume_upload",
+                on_change=save_resume_upload,
+            )
 
-    for index, row in families_df.head(5).iterrows():
-        family_name = row.get(
-            "Role Family",
-            "Unknown Family",
+    with st.container(border=True):
+        st.markdown("#### Personal information")
+        profile_left, profile_right = st.columns(2)
+        with profile_left:
+            student_name = st.text_input(
+                "Name",
+                placeholder="Enter your name",
+                key="profile_name",
+                on_change=save_profile_draft,
+            )
+            education = st.selectbox(
+                "Education",
+                EDUCATION_OPTIONS,
+                key="profile_education",
+                on_change=save_profile_draft,
+            )
+        with profile_right:
+            interests = st.text_input(
+                "Career interests",
+                placeholder="AI, Data Science, Cloud...",
+                key="profile_interests",
+                on_change=save_profile_draft,
+            )
+            career_stage = st.selectbox(
+                "Career stage",
+                CAREER_STAGES,
+                key="profile_career_stage",
+                on_change=save_profile_draft,
+            )
+
+    skills_text = ""
+    if profile_source == "Manual entry":
+        with st.container(border=True):
+            st.markdown("#### Skills")
+            st.caption("Separate each skill with a comma.")
+            skills_text = st.text_area(
+                "Your skills",
+                placeholder="Python, SQL, Machine Learning",
+                height=130,
+                help="Separate skills with commas.",
+                key="profile_skills",
+                on_change=save_profile_draft,
+            )
+    submitted = st.button(
+        "Analyze My Profile",
+        width="stretch",
+        type="primary",
+        key="analyze_profile_button",
+    )
+
+    if submitted:
+        save_profile_draft()
+        resume_bytes = (
+            resume_file.getvalue()
+            if resume_file is not None
+            else st.session_state["profile_draft"].get("resume_bytes")
         )
+        try:
+            with st.spinner("Extracting your profile and calculating career matches..."):
+                new_analysis = generate_profile_analysis(
+                    student_name=student_name,
+                    education=education,
+                    interests=interests,
+                    profile_source=profile_source,
+                    skills_text=skills_text,
+                    resume_bytes=resume_bytes,
+                    career_stage=career_stage,
+                )
+        except ValueError as error:
+            st.session_state.pop("career_analysis", None)
+            st.error(str(error))
+        except Exception as error:
+            st.error(
+                "Unable to generate recommendations. "
+                "Check your project data and service modules."
+            )
+            st.exception(error)
+        else:
+            st.session_state["career_analysis"] = new_analysis
+            st.success(
+                "Analysis complete. Your profile, career matches, and skill gaps "
+                "are ready to review below."
+            )
 
-        family_score = float(
-            row.get("Family Score", 0)
-        )
+    analysis = st.session_state.get("career_analysis")
+    if analysis:
+        render_analysis_preview(analysis)
 
-        recommended_role = row.get(
-            "Best Role",
-            "Not available",
-        )
 
-        role_score = float(
-            row.get("Best Role Score", 0)
-        )
+def explanation_records(analysis) -> list:
+    explanations = analysis.get("explanations", [])
+    if isinstance(explanations, pd.DataFrame):
+        return explanations.to_dict(orient="records")
+    return explanations if isinstance(explanations, list) else []
 
+
+def family_names(families_df: pd.DataFrame) -> list:
+    if "Role Family" not in families_df.columns:
+        return []
+    return families_df["Role Family"].tolist()
+
+
+def selected_family(families_df: pd.DataFrame, key: str):
+    names = family_names(families_df)
+    if not names:
+        return None
+    return st.selectbox("Career family", names, key=key)
+
+
+def family_explanation(analysis, name):
+    return next(
+        (
+            item
+            for item in explanation_records(analysis)
+            if get_field(item, "Role Family") == name
+        ),
+        {},
+    )
+
+
+def render_analysis_preview(analysis) -> None:
+    st.divider()
+    st.markdown("## Your analysis results")
+    st.caption(
+        "A summary of the profile data and recommendations generated from this analysis."
+    )
+
+    st.markdown("### Candidate profile")
+    profile_left, profile_right = st.columns(2)
+    with profile_left:
+        st.write(f"**Candidate:** {analysis.get('name') or 'Not provided'}")
+        st.write(f"**Education:** {analysis.get('education') or 'Not provided'}")
+    with profile_right:
+        st.write(f"**Career stage:** {analysis.get('student_stage') or 'Not provided'}")
+        st.write(f"**Career interests:** {analysis.get('interests') or 'Not provided'}")
+
+    st.markdown("### Identified canonical skills")
+    display_skill_list(analysis.get("skills", []))
+
+    candidate_profile = analysis.get("candidate_profile")
+    if candidate_profile:
+        skills_by_section = {}
+        explicitly_listed = set()
+        referenced_elsewhere = set()
+        for skill_record in candidate_profile.get("skills", []):
+            canonical_skill = skill_record.get("canonical_skill")
+            for evidence in skill_record.get("evidence", []):
+                section = str(evidence.get("section", "other")).strip().lower()
+                skills_by_section.setdefault(section, set()).add(canonical_skill)
+                if section == "skills":
+                    explicitly_listed.add(canonical_skill)
+                else:
+                    referenced_elsewhere.add(canonical_skill)
+
+        st.markdown("#### Resume extraction")
+        if explicitly_listed:
+            st.write("**Listed in the resume skills section**")
+            display_skill_list(sorted(explicitly_listed))
+        if referenced_elsewhere:
+            st.write("**Also supported by mentions elsewhere in the resume**")
+            display_skill_list(sorted(referenced_elsewhere))
+
+        extracted_sections = {
+            section: sorted(skills)
+            for section, skills in skills_by_section.items()
+            if section not in {"skills", "other"} and skills
+        }
+        if extracted_sections:
+            with st.expander("Resume sections containing skill evidence"):
+                for section, section_skills in sorted(extracted_sections.items()):
+                    st.markdown(f"**{section.title()}**")
+                    display_skill_list(section_skills)
+        if not explicitly_listed and not referenced_elsewhere:
+            st.caption("No section-level skill evidence was retained for this profile.")
+    else:
+        st.caption("Skills above were entered manually.")
+
+    families_df = as_dataframe(analysis.get("families"))
+    if families_df.empty:
+        st.info("No career matches were generated for this profile.")
+        return
+
+    families_df = families_df.sort_values(
+        "Family Score", ascending=False
+    ).reset_index(drop=True)
+    st.markdown("### Top career matches")
+    for _, family in families_df.head(3).iterrows():
+        family_name = family.get("Role Family", "Not available")
+        explanation = family_explanation(analysis, family_name)
+        roles = family.get("Roles", [])
         with st.container(border=True):
             left, right = st.columns([4, 1])
-
             with left:
-                st.markdown(
-                    f"**{index + 1}. {family_name}**"
-                )
-                st.write(
-                    f"Best matching role: {recommended_role}"
-                )
-                st.caption(
-                    f"Best role score: {role_score:.1f}%"
-                )
-
+                st.markdown(f"#### {family_name}")
+                st.write(f"Best matching role: **{family.get('Best Role', 'Not available')}**")
             with right:
                 st.metric(
-                    "Family Score",
-                    f"{family_score:.1f}%",
+                    "Family score",
+                    f"{float(family.get('Family Score', 0)):.1f}%",
                 )
-
-            with st.expander("Explore roles in this family"):
-                roles = row.get("Roles", [])
-                display_role_table(roles)
-
-    with st.expander("View All Career Family Scores"):
-        st.dataframe(
-            families_df[
-                [
-                    column
-                    for column in [
-                        "Role Family",
-                        "Family Score",
-                        "Best Role",
-                        "Best Role Score",
-                    ]
-                    if column in families_df.columns
-                ]
-            ],
-            use_container_width=True,
-            hide_index=True,
-        )
-
-
-# ==================================================
-# TAB 2: COMPARE CAREER PATHS
-# ==================================================
-
-with compare_tab:
-    st.subheader("Compare Career Paths")
-
-    family_names = families_df["Role Family"].tolist()
-
-    default_selection = family_names[:2]
-
-    selected_families = st.multiselect(
-        "Select career families to compare",
-        options=family_names,
-        default=default_selection,
-        max_selections=4,
-        help="Select two or more families for a side-by-side comparison.",
-    )
-
-    if not selected_families:
-        st.info("Select career families above to begin comparing.")
-    else:
-        selected_df = families_df[
-            families_df["Role Family"].isin(
-                selected_families
-            )
-        ].copy()
-
-        comparison_columns = st.columns(
-            len(selected_df)
-        )
-
-        for column, (_, row) in zip(
-            comparison_columns,
-            selected_df.iterrows(),
-        ):
-            with column:
-                st.markdown(
-                    f"### {row['Role Family']}"
-                )
-
-                st.metric(
-                    "Family Score",
-                    f"{float(row['Family Score']):.1f}%",
-                )
-
-                st.write(
-                    f"**Best Role:** "
-                    f"{row.get('Best Role', 'Not available')}"
-                )
-
-                st.write(
-                    f"**Best Role Score:** "
-                    f"{float(row.get('Best Role Score', 0)):.1f}%"
-                )
-
-                with st.expander("View Matching Roles"):
-                    display_role_table(
-                        row.get("Roles", [])
-                    )
-
-        st.divider()
-
-        st.markdown("### Score Comparison")
-
-        comparison_chart = selected_df[
-            ["Role Family", "Family Score"]
-        ].set_index("Role Family")
-
-        st.bar_chart(
-            comparison_chart,
-            horizontal=True,
-        )
-
-        st.markdown("### Comparison Table")
-
-        comparison_table = selected_df[
-            [
-                column
-                for column in [
-                    "Role Family",
-                    "Family Score",
-                    "Best Role",
-                    "Best Role Score",
-                ]
-                if column in selected_df.columns
-            ]
-        ].copy()
-
-        st.dataframe(
-            comparison_table,
-            use_container_width=True,
-            hide_index=True,
-        )
-
-
-# ==================================================
-# TAB 3: SKILL GAPS
-# ==================================================
-
-with gaps_tab:
-    st.subheader("Skills and Development Areas")
-
-    st.markdown("### Your Current Skill Set")
-
-    st.write(
-        f"You have **{len(skills)} canonical skills** "
-        "in your submitted profile."
-    )
-
-    display_skill_list(skills)
-
-    st.divider()
-
-    st.markdown("### Skills to Develop for Each Career Path")
-
-    if isinstance(explanations, pd.DataFrame):
-        explanation_records = explanations.to_dict(
-            orient="records"
-        )
-    elif isinstance(explanations, list):
-        explanation_records = explanations
-    else:
-        explanation_records = []
-
-    if not explanation_records:
-        st.info(
-            "No skill-gap explanations are available "
-            "for the current recommendations."
-        )
-
-    else:
-        selected_gap_family = st.selectbox(
-            "Choose a career family",
-            options=family_names,
-            key="gap_family_selector",
-        )
-
-        matching_explanation = next(
-            (
-                item
-                for item in explanation_records
-                if get_field(item, "Role Family")
-                == selected_gap_family
-            ),
-            None,
-        )
-
-        if matching_explanation:
-            st.markdown(
-                f"### {get_field(matching_explanation, 'Role Family', 'Career Family')}"
-            )
-
-            best_role_explanation = get_field(
-                matching_explanation,
-                "Best Role",
-                "Not available",
-            )
-
-            st.write(
-                f"**Suggested Role:** {best_role_explanation}"
-            )
-
-            alignment = get_field(
-                matching_explanation,
-                "Skill Alignment",
-            )
-
-            if alignment is not None:
-                st.write(
-                    f"**Skill Alignment:** {alignment}"
-                )
-
-            why_it_fits = get_field(
-            matching_explanation,
-                "Why It Fits",
-                ""
-            )
-
-            st.markdown("#### Why This Path Fits")
-
-            if isinstance(why_it_fits, str) and why_it_fits.strip():
-                st.write(why_it_fits)
-
-            elif isinstance(why_it_fits, (list, tuple, set)):
-                matched_skills = [
-                    str(skill)
-                    for skill in why_it_fits
-                    if skill
-                ]
-
-                if matched_skills:
-                    skill_text = ", ".join(matched_skills)
-
-                    st.write(
-                        f"Your profile aligns with this career path "
-                        f"because you already have relevant skills in "
-                        f"{skill_text}. These provide a starting point "
-                        f"for developing the additional skills required "
-                        f"for this career."
-                    )
+            for role in roles[:3]:
+                suitability = role.get("Career Suitability")
+                if suitability is None:
+                    st.write(f"**{role.get('Career', 'Role')}**")
                 else:
                     st.write(
-                        "Your current profile shows limited direct skill "
-                        "alignment with this career path. Focus on the "
-                        "recommended development skills below."
+                        f"**{role.get('Career', 'Role')}** · "
+                        f"{float(suitability):.1f}% career suitability"
                     )
+            matching_skills = get_field(explanation, "Why It Fits", [])
+            if matching_skills:
+                st.caption("Matching skills supporting this recommendation")
+                display_skill_list(matching_skills)
 
-            else:
-                st.write(
-                    "This career path is evaluated using your current "
-                    "skills and the project's role-skill profiles. "
-                    "Review the recommended development skills below "
-                    "to identify areas for improvement."
-                )
+    top_family_name = families_df.iloc[0].get("Role Family", "")
+    top_explanation = family_explanation(analysis, top_family_name)
+    top_roles = families_df.iloc[0].get("Roles", [])
+    top_role = top_roles[0] if top_roles else {}
+    owned_skills = top_role.get("Matched Skills", analysis.get("skills", []))
+    missing_skills = top_role.get("Missing Skills", [])
+    prioritized_skills = get_field(top_explanation, "Skills To Develop", [])
 
-            development_skills = get_field(
-                matching_explanation,
-                "Skills To Develop",
-                [],
+    st.markdown("### Skill gap preview")
+    have_column, develop_column = st.columns(2)
+    with have_column:
+        st.markdown("**Skills already matched to the top role**")
+        display_skill_list(owned_skills)
+    with develop_column:
+        st.markdown("**Important missing skills**")
+        display_skill_list(prioritized_skills or missing_skills)
+    if prioritized_skills:
+        st.caption(
+            "Focus next on the prioritized targets above; they are derived from "
+            "the recommended roles' skill gaps."
+        )
+
+    navigation_actions = [
+        ("View All Career Matches", "Career Matches"),
+        ("Explore Skill Gap Analysis", "Skill Gap Analysis"),
+        ("View Career Insights", "Career Insights"),
+    ]
+    for column, (label, page) in zip(st.columns(3), navigation_actions):
+        with column:
+            st.button(
+                label,
+                width="stretch",
+                on_click=navigate_to,
+                args=(page,),
+                key=f"preview_{page}_navigation",
             )
 
-            st.markdown("#### Recommended Skills to Develop")
-            display_skill_list(development_skills)
 
+def render_overview(analysis, families_df: pd.DataFrame) -> None:
+    name = analysis.get("name", "").strip()
+    greeting = f"Welcome back, {name}." if name else "Your career direction, at a glance."
+    top_family = families_df.iloc[0]
+    top_name = top_family.get("Role Family", "Not available")
+    top_score = float(top_family.get("Family Score", 0))
+    top_explanation = family_explanation(analysis, top_name)
+    learning_targets = get_field(top_explanation, "Skills To Develop", [])
+
+    render_hero(
+        greeting,
+        f"Your strongest current match is {top_name}. Explore the evidence "
+        "behind your recommendations and choose a practical next step.",
+        "YOUR CAREER OVERVIEW",
+    )
+    metric1, metric2, metric3 = st.columns(3)
+    metric1.metric("Top career family", top_name)
+    metric2.metric("Skill alignment", f"{top_score:.1f}%")
+    metric3.metric("Skills in your profile", len(analysis["skills"]))
+
+    left, right = st.columns([1.2, 0.8])
+    with left:
+        st.markdown("### Leading career families")
+        ranking = families_df[["Role Family", "Family Score"]].head(6)
+        st.bar_chart(ranking.set_index("Role Family"), horizontal=True)
+    with right:
+        st.markdown("### Your profile skills")
+        display_skill_list(analysis["skills"])
+        st.markdown("### Development overview")
+        st.write(f"**Prioritized learning targets:** {len(learning_targets)}")
+        display_skill_list(learning_targets[:5])
+
+    st.markdown("### Recommended roles")
+    display_role_table(top_family.get("Roles", []))
+
+    st.markdown("### Your next steps")
+    shortcut_columns = st.columns(4)
+    for column, (label, page) in zip(
+        shortcut_columns,
+        [
+            ("Explore matches", "Career Matches"),
+            ("Review skill gaps", "Skill Gap Analysis"),
+            ("View learning path", "Learning Roadmap"),
+            ("See career insights", "Career Insights"),
+        ],
+    ):
+        with column:
+            st.button(
+                label,
+                width="stretch",
+                on_click=navigate_to,
+                args=(page,),
+                key=f"overview_{page}",
+            )
+
+
+def render_career_matches(families_df: pd.DataFrame) -> None:
+    st.markdown("### Ranked career families")
+    chart = families_df[["Role Family", "Family Score"]].head(12)
+    st.bar_chart(chart.set_index("Role Family"), horizontal=True)
+    st.markdown("### Suitable roles")
+    for index, (_, family) in enumerate(families_df.iterrows(), start=1):
+        with st.container(border=True):
+            left, right = st.columns([4, 1])
+            with left:
+                st.markdown(f"#### {index}. {family['Role Family']}")
+                st.write(f"Best matching role: **{family.get('Best Role', 'Not available')}**")
+            with right:
+                st.metric("Family score", f"{float(family.get('Family Score', 0)):.1f}%")
+            display_role_table(family.get("Roles", []))
+
+
+def render_skill_gaps(analysis, families_df: pd.DataFrame) -> None:
+    st.markdown("### Your current skills")
+    st.write(f"{len(analysis['skills'])} canonical skills identified in your profile.")
+    display_skill_list(analysis["skills"])
+
+    family_name = selected_family(families_df, "gap_family_selector")
+    if not family_name:
+        return
+    family = families_df[families_df["Role Family"] == family_name].iloc[0]
+    explanation = family_explanation(analysis, family_name)
+    st.markdown(f"### Skill comparison · {family_name}")
+    st.write(
+        f"**Suggested role:** {get_field(explanation, 'Best Role', family.get('Best Role', 'Not available'))}"
+    )
+    alignment = get_field(explanation, "Skill Alignment")
+    if alignment is not None:
+        st.metric("Family skill alignment", f"{float(alignment):.1f}%")
+
+    role_records = family.get("Roles", [])
+    if not role_records:
+        st.info("No role-level skill comparisons are available.")
+    else:
+        role_labels = [
+            role.get("Career", "Role")
+            for role in role_records
+        ]
+        selected_role_label = st.selectbox(
+            "Compare skills for a role",
+            role_labels,
+            key="gap_role_selector",
+        )
+        selected_role = next(
+            role for role in role_records
+            if role.get("Career", "Role") == selected_role_label
+        )
+        matched_column, missing_column = st.columns(2)
+        with matched_column:
+            st.markdown("#### Skills you have")
+            display_skill_list(selected_role.get("Matched Skills", []))
+        with missing_column:
+            st.markdown("#### Skills to develop")
+            display_skill_list(selected_role.get("Missing Skills", []))
+
+        st.markdown("#### Role comparison")
+        display_role_table(role_records)
+
+    matched_skills = get_field(explanation, "Why It Fits", [])
+    development_skills = get_field(explanation, "Skills To Develop", [])
+    with st.expander("How this path aligns with your profile", expanded=True):
+        if matched_skills:
+            st.write(
+                "This path is supported by skills already present in your profile:"
+            )
+            display_skill_list(matched_skills)
+        else:
+            st.write("No directly matching skills were found in this path's role profiles.")
+        st.write("Prioritized development targets across the recommended roles:")
+        display_skill_list(development_skills)
+
+
+def render_learning_roadmap(analysis, families_df: pd.DataFrame) -> None:
+    family_name = selected_family(families_df, "roadmap_family_selector")
+    if not family_name:
+        return
+    explanation = family_explanation(analysis, family_name)
+    targets = get_field(explanation, "Skills To Develop", [])
+    roles = families_df.loc[
+        families_df["Role Family"] == family_name, "Roles"
+    ].iloc[0]
+
+    st.markdown(f"### Development path · {family_name}")
+    st.caption(
+        "Focus areas follow the existing recommendation engine's role relevance "
+        "and skill-gap prioritization. The sequence is not a time estimate."
+    )
+    metrics1, metrics2 = st.columns(2)
+    metrics1.metric("Prioritized focus areas", len(targets))
+    metrics2.metric("Recommended roles considered", len(roles))
+
+    if not targets:
+        st.info("No missing skill targets were identified for this career family.")
+        return
+
+    for index, target in enumerate(targets, start=1):
+        with st.container(border=True):
+            st.markdown(f"#### Focus {index} · {target}")
+            target_key = str(target).strip().lower()
+            source_roles = [
+                role.get("Career")
+                for role in roles
+                if any(
+                    target_key in str(skill).lower()
+                    or str(skill).lower() in target_key
+                    for skill in role.get("Missing Skills", [])
+                )
+            ]
+            category = classify_skill(target)
+            if category != "Other / Review":
+                st.caption(f"Skill area: {category}")
+            if source_roles:
+                st.write("Relevant recommended roles: " + ", ".join(source_roles))
+
+
+def render_career_insights(analysis, families_df: pd.DataFrame) -> None:
+    top = families_df.iloc[0]
+    top_score = float(top.get("Family Score", 0))
+    next_score = (
+        float(families_df.iloc[1].get("Family Score", 0))
+        if len(families_df) > 1
+        else None
+    )
+    top_name = top.get("Role Family", "Not available")
+    top_explanation = family_explanation(analysis, top_name)
+    leading_skills = get_field(top_explanation, "Why It Fits", [])
+    development_targets = get_field(top_explanation, "Skills To Develop", [])
+
+    st.markdown("### Recommendation signals")
+    first, second, third = st.columns(3)
+    first.metric("Leading family", top_name)
+    second.metric("Top alignment", f"{top_score:.1f}%")
+    second_place = f"{next_score:.1f}%" if next_score is not None else "—"
+    third.metric("Next family alignment", second_place)
+
+    if next_score is not None:
+        st.info(
+            f"{top_name} leads the next ranked family by "
+            f"{top_score - next_score:.1f} alignment points in this analysis."
+        )
+
+    left, right = st.columns(2)
+    with left:
+        st.markdown("### Skills supporting your top match")
+        display_skill_list(leading_skills)
+    with right:
+        st.markdown("### Highest-priority development targets")
+        display_skill_list(development_targets)
+
+    skill_categories = {}
+    for skill in analysis["skills"]:
+        category = classify_skill(skill)
+        skill_categories[category] = skill_categories.get(category, 0) + 1
+    if skill_categories:
+        st.markdown("### Skill profile by existing category")
+        category_df = pd.DataFrame(
+            sorted(skill_categories.items(), key=lambda item: item[1], reverse=True),
+            columns=["Skill category", "Skills"],
+        ).set_index("Skill category")
+        st.bar_chart(category_df, horizontal=True)
+
+    st.markdown("### Career family signal")
+    ranking = families_df[["Role Family", "Family Score"]].head(10)
+    st.bar_chart(ranking.set_index("Role Family"), horizontal=True)
+
+
+def render_page(active_page: str, analysis) -> None:
+    if active_page == "My Profile":
+        render_profile(analysis)
+        return
+
+    if not analysis:
+        if active_page == "Overview":
+            render_onboarding()
         else:
             st.info(
-                "An explanation is not available for this family."
+                "Complete your profile to unlock personalized "
+                "recommendations and analysis."
             )
-# --------------------------------------------------
-# FOOTER
-# --------------------------------------------------
+            st.button(
+                "Go to My Profile",
+                type="primary",
+                on_click=navigate_to,
+                args=("My Profile",),
+                key=f"{active_page}_profile_cta",
+            )
+        return
+
+    families_df = as_dataframe(analysis.get("families"))
+    if families_df.empty:
+        st.warning(
+            "No career recommendations were generated for this profile. "
+            "Review your skills or career stage and analyze again."
+        )
+        return
+
+    if "Family Score" in families_df.columns:
+        families_df = families_df.sort_values(
+            "Family Score", ascending=False
+        ).reset_index(drop=True)
+
+    renderers = {
+        "Overview": lambda: render_overview(analysis, families_df),
+        "Career Matches": lambda: render_career_matches(families_df),
+        "Skill Gap Analysis": lambda: render_skill_gaps(analysis, families_df),
+        "Learning Roadmap": lambda: render_learning_roadmap(analysis, families_df),
+        "Career Insights": lambda: render_career_insights(analysis, families_df),
+    }
+    renderer = renderers.get(active_page)
+    if renderer:
+        renderer()
+
+
+initialize_profile_state()
+apply_theme()
+active_page = render_sidebar(on_navigation_change=save_profile_draft)
+render_page_header(active_page, PAGE_DESCRIPTIONS[active_page])
+render_page(active_page, st.session_state.get("career_analysis"))
+st.session_state["last_rendered_page"] = active_page
+
 st.divider()
 st.caption(
-    "AI Career Mentor | Career recommendations are based on "
-    "your submitted skills, career stage, and the project's "
-    "role-skill data. Use these results as guidance rather "
-    "than a guarantee of career outcomes."
+    "AI Career Mentor · Career recommendations are based on your submitted "
+    "skills, career stage, and role-skill data. Use these results as guidance, "
+    "not as a guarantee of career outcomes."
 )
