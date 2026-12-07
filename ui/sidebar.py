@@ -13,12 +13,12 @@ WORKSPACE_PAGES = [
 ]
 
 PAGE_ICONS = {
-    "Overview": "🏠",
-    "My Profile": "👤",
-    "Career Matches": "🎯",
-    "Skill Gap Analysis": "🧩",
-    "Learning Roadmap": "🗺️",
-    "Career Insights": "📊",
+    "Overview": "⌂",
+    "My Profile": "◇",
+    "Career Matches": "▦",
+    "Skill Gap Analysis": "◫",
+    "Learning Roadmap": "↗",
+    "Career Insights": "◎",
 }
 
 
@@ -50,14 +50,21 @@ def render_sidebar(on_navigation_change=None) -> str:
         if st.session_state["active_page"] not in page_names:
             st.session_state["active_page"] = "Overview"
 
-        st.radio(
-            "Navigation",
-            page_names,
-            format_func=lambda name: f'{PAGE_ICONS[name]}    {name}',
-            label_visibility="collapsed",
-            key="active_page",
-            on_change=on_navigation_change,
-        )
+        for index, page_name in enumerate(page_names):
+            is_active = st.session_state["active_page"] == page_name
+
+            def navigate(page=page_name):
+                st.session_state["active_page"] = page
+                if on_navigation_change:
+                    on_navigation_change()
+
+            st.button(
+                f"{PAGE_ICONS[page_name]}    {page_name}",
+                key=f"sidebar_nav_{index}",
+                width="stretch",
+                type="primary" if is_active else "secondary",
+                on_click=navigate,
+            )
 
         st.divider()
         st.caption("PREFERENCES")

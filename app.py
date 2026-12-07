@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from services.candidate_profile import build_candidate_profile
@@ -256,6 +257,127 @@ def display_role_table(roles) -> None:
     st.markdown(table_html, unsafe_allow_html=True)
 
 
+def get_theme_plot_colors() -> dict:
+    theme_name = st.session_state.get("theme", "Light")
+    if theme_name == "Dark":
+        return {
+            "text": "#E5E7EB",
+            "grid": "#38465A",
+            "paper": "#111827",
+            "plot": "#111827",
+        }
+    return {
+        "text": "#334155",
+        "grid": "#DDE3EC",
+        "paper": "#FFFFFF",
+        "plot": "#FFFFFF",
+    }
+
+
+def render_family_chart(
+    families_df: pd.DataFrame,
+    chart_key: str,
+    limit: int = 12,
+    selectable: bool = True,
+) -> None:
+    chart_df = families_df.head(limit).copy()
+    if chart_df.empty or "Role Family" not in chart_df or "Family Score" not in chart_df:
+        st.info("No career-family chart data is available.")
+        return
+
+    names = chart_df["Role Family"].tolist()
+    scores = chart_df["Family Score"].astype(float).tolist()
+    palette = ["#4338CA", "#7C3AED", "#06B6D4", "#0D9488", "#10B981", "#9333EA"]
+    colors = [palette[index % len(palette)] for index in range(len(chart_df))]
+
+    colors = list(reversed(colors))
+    names = list(reversed(names))
+    scores = list(reversed(scores))
+    selected = st.session_state.get("selected_career_family")
+    if selected in names:
+        selected_index = names.index(selected)
+        colors[selected_index] = "#4338CA"
+
+    fig = go.Figure(
+        go.Bar(
+            x=scores,
+            y=names,
+            orientation="h",
+            customdata=names,
+            marker={
+                "color": colors,
+                "line": {"width": 0},
+            },
+            hovertemplate="<b>%{customdata}</b><br>Family score: %{x:.1f}%<extra></extra>",
+        )
+    )
+    colors_theme = get_theme_plot_colors()
+    fig.update_layout(
+        template="plotly",
+        height=max(330, 38 * len(names) + 90),
+        margin={"l": 180, "r": 24, "t": 24, "b": 45},
+        paper_bgcolor=colors_theme["paper"],
+        plot_bgcolor=colors_theme["plot"],
+        font={"family": "Inter, Manrope, sans-serif", "color": colors_theme["text"]},
+        bargap=0.34,
+        showlegend=False,
+        xaxis={
+            "title": "Family suitability score",
+            "range": [0, 100],
+            "ticksuffix": "%",
+            "gridcolor": colors_theme["grid"],
+            "zeroline": False,
+        },
+        yaxis={
+            "title": None,
+            "autorange": "reversed",
+            "tickfont": {"size": 12},
+        },
+    )
+
+    if selectable:
+        plot_result = st.plotly_chart(
+            fig,
+            width="stretch",
+            key=chart_key,
+            on_select="rerun",
+            selection_mode="points",
+            config={"displayModeBar": True, "displaylogo": False},
+        )
+        selection = getattr(plot_result, "selection", None)
+        if selection:
+            points = (
+                selection.get("points", [])
+                if isinstance(selection, dict)
+                else getattr(selection, "points", [])
+            )
+            if points:
+                point = points[0]
+                customdata = (
+                    point.get("customdata")
+                    if isinstance(point, dict)
+                    else getattr(point, "customdata", None)
+                )
+                point_name = (
+                    customdata
+                    if customdata is not None
+                    else (
+                        point.get("y")
+                        if isinstance(point, dict)
+                        else getattr(point, "y", None)
+                    )
+                )
+                if point_name in names:
+                    st.session_state["selected_career_family"] = str(point_name)
+                    st.session_state["show_all_career_families"] = False
+    else:
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            config={"displayModeBar": True, "displaylogo": False},
+        )
+
+
 def render_hero(title: str, message: str, kicker: str = "CAREER INTELLIGENCE") -> None:
     st.markdown(
         f"""
@@ -405,6 +527,8 @@ def render_profile(analysis) -> None:
             st.exception(error)
         else:
             st.session_state["career_analysis"] = new_analysis
+            st.session_state["selected_career_family"] = None
+            st.session_state["show_all_career_families"] = False
             st.success(
                 "Analysis complete. Your profile, career matches, and skill gaps "
                 "are ready to review below."
@@ -601,8 +725,12 @@ def render_overview(analysis, families_df: pd.DataFrame) -> None:
     left, right = st.columns([1.2, 0.8])
     with left:
         st.markdown("### Leading career families")
-        ranking = families_df[["Role Family", "Family Score"]].head(6)
-        st.bar_chart(ranking.set_index("Role Family"), horizontal=True)
+        render_family_chart(
+            families_df,
+            chart_key="overview_family_chart",
+            limit=6,
+            selectable=False,
+        )
     with right:
         st.markdown("### Your profile skills")
         display_skill_list(analysis["skills"])
@@ -636,10 +764,75 @@ def render_overview(analysis, families_df: pd.DataFrame) -> None:
 
 def render_career_matches(families_df: pd.DataFrame) -> None:
     st.markdown("### Ranked career families")
-    chart = families_df[["Role Family", "Family Score"]].head(12)
-    st.bar_chart(chart.set_index("Role Family"), horizontal=True)
+    render_family_chart(
+        families_df,
+        chart_key="career_family_chart",
+        limit=12,
+        selectable=True,
+    )
+
+    if "selected_career_family" not in st.session_state:
+        st.session_state["selected_career_family"] = None
+    if "show_all_career_families" not in st.session_state:
+        st.session_state["show_all_career_families"] = False
+
+    action_left, action_right = st.columns([1, 1])
+    with action_left:
+        st.button(
+            "Show All Career Families",
+            width="stretch",
+            type="secondary",
+            key="show_all_career_families_button",
+            on_click=lambda: (
+                st.session_state.update(
+                    selected_career_family=None,
+                    show_all_career_families=True,
+                )
+            ),
+        )
+    with action_right:
+        st.button(
+            "Reset Chart Selection",
+            width="stretch",
+            type="secondary",
+            key="reset_career_family_selection",
+            on_click=lambda: (
+                st.session_state.update(
+                    selected_career_family=None,
+                    show_all_career_families=False,
+                )
+            ),
+        )
+
+    selected = st.session_state.get("selected_career_family")
+    show_all = st.session_state.get("show_all_career_families", False)
+
+    if not selected and not show_all:
+        st.markdown(
+            '<div class="acm-selection-empty">Select a career family from the chart '
+            "to explore suitable roles.</div>",
+            unsafe_allow_html=True,
+        )
+        return
+
     st.markdown("### Suitable roles")
-    for index, (_, family) in enumerate(families_df.iterrows(), start=1):
+    if show_all:
+        family_rows = families_df.iterrows()
+    else:
+        family_rows = (
+            row
+            for _, row in families_df.iterrows()
+            if row["Role Family"] == selected
+        )
+
+    if not show_all and selected:
+        st.markdown(f"#### Selected family · {selected}")
+
+    for index, family_tuple in enumerate(family_rows, start=1):
+        if show_all:
+            _, family = family_tuple
+        else:
+            family = family_tuple
         with st.container(border=True):
             left, right = st.columns([4, 1])
             with left:
@@ -800,8 +993,12 @@ def render_career_insights(analysis, families_df: pd.DataFrame) -> None:
         st.bar_chart(category_df, horizontal=True)
 
     st.markdown("### Career family signal")
-    ranking = families_df[["Role Family", "Family Score"]].head(10)
-    st.bar_chart(ranking.set_index("Role Family"), horizontal=True)
+    render_family_chart(
+        families_df,
+        chart_key="insights_family_chart",
+        limit=10,
+        selectable=False,
+    )
 
 
 def render_page(active_page: str, analysis) -> None:

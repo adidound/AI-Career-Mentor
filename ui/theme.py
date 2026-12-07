@@ -5,37 +5,37 @@ import streamlit as st
 
 THEMES = {
     "Light": {
-        "background": "#F4F6F8",
-        "sidebar": "#111D2B",
+        "background": "#F8FAFC",
+        "sidebar": "#17172B",
         "surface": "#FFFFFF",
-        "surface_alt": "#F4F6F8",
-        "primary": "#193451",
+        "surface_alt": "#F1F5F9",
+        "primary": "#1E293B",
         "secondary": "#64748B",
-        "accent": "#377CA5",
+        "accent": "#4338CA",
         "accent_text": "#FFFFFF",
-        "violet": "#377CA5",
-        "coral": "#C85B50",
-        "success": "#198267",
-        "warning": "#A96414",
-        "border": "#E2E8F0",
+        "violet": "#7C3AED",
+        "coral": "#EA580C",
+        "success": "#0D9488",
+        "warning": "#F59E0B",
+        "border": "#DDE3EC",
         "sidebar_text": "#F4F5FA",
         "sidebar_muted": "#AEB6CA",
         "color_scheme": "light",
     },
     "Dark": {
-        "background": "#172333",
-        "sidebar": "#111D2B",
-        "surface": "#243448",
-        "surface_alt": "#1D2D40",
-        "primary": "#F1F5F9",
+        "background": "#111827",
+        "sidebar": "#17172B",
+        "surface": "#1F2937",
+        "surface_alt": "#273449",
+        "primary": "#F8FAFC",
         "secondary": "#CBD5E1",
-        "accent": "#68A9D4",
-        "accent_text": "#102033",
-        "violet": "#8DBBE0",
-        "coral": "#FF9385",
-        "success": "#68C8A8",
-        "warning": "#E0AA5E",
-        "border": "#344256",
+        "accent": "#7C3AED",
+        "accent_text": "#FFFFFF",
+        "violet": "#A78BFA",
+        "coral": "#FB923C",
+        "success": "#34D399",
+        "warning": "#FBBF24",
+        "border": "#38465A",
         "sidebar_text": "#F4F5FA",
         "sidebar_muted": "#AEB6CA",
         "color_scheme": "dark",
@@ -61,6 +61,7 @@ def apply_theme() -> str:
     st.markdown(
         f"""
         <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
         :root {{
             color-scheme: {tokens["color_scheme"]};
             --acm-background: {tokens["background"]};
@@ -76,6 +77,10 @@ def apply_theme() -> str:
             --acm-success: {tokens["success"]};
             --acm-warning: {tokens["warning"]};
             --acm-border: {tokens["border"]};
+            --acm-primary-gradient: linear-gradient(110deg, #4338CA, #7C3AED, #06B6D4);
+            --acm-active-gradient: linear-gradient(110deg, #4338CA, #7C3AED);
+            --acm-positive-gradient: linear-gradient(110deg, #0D9488, #10B981);
+            --acm-warning-gradient: linear-gradient(110deg, #EA580C, #F59E0B);
         }}
 
         html, body, [data-testid="stAppViewContainer"] {{
@@ -110,31 +115,37 @@ def apply_theme() -> str:
             color: {tokens["sidebar_muted"]};
         }}
 
-        [data-testid="stSidebar"] [data-testid="stRadioOption"] {{
-            align-items: center;
-            display: flex;
-            min-height: 46px;
+        [data-testid="stSidebar"] .stButton {{
             margin: 3px 0;
+        }}
+
+        [data-testid="stSidebar"] .stButton button {{
+            min-height: 46px;
+            justify-content: flex-start;
             border: 1px solid transparent;
             border-radius: 11px;
             padding: 10px 12px;
-            font-weight: 600;
+            background: transparent;
+            color: {tokens["sidebar_muted"]};
+            font-family: Inter, sans-serif;
+            font-size: 14px;
+            font-weight: 650;
+            text-align: left;
             transition: background 160ms ease, border-color 160ms ease,
-                transform 160ms ease;
+                color 160ms ease, transform 160ms ease;
         }}
 
-        [data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child {{
-            display: none;
-        }}
-
-        [data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {{
+        [data-testid="stSidebar"] .stButton button:hover {{
             background: rgba(255, 255, 255, 0.08);
+            color: {tokens["sidebar_text"]};
             transform: translateX(2px);
         }}
 
-        [data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] {{
-            background: rgba(104, 169, 212, 0.18);
-            border-color: rgba(104, 169, 212, 0.38);
+        [data-testid="stSidebar"] .stButton button[kind="primary"] {{
+            background: var(--acm-active-gradient);
+            color: #FFFFFF;
+            border-color: rgba(167, 139, 250, 0.35);
+            box-shadow: 0 8px 18px rgba(67, 56, 202, 0.22);
         }}
 
         [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{
@@ -198,8 +209,12 @@ def apply_theme() -> str:
         }}
 
         html, body, [data-testid="stAppViewContainer"] {{
-            font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+            font-family: Inter, Manrope, ui-sans-serif, system-ui, -apple-system,
                 BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }}
+
+        h1, h2, h3, h4, h5, h6 {{
+            font-family: Manrope, Inter, sans-serif;
         }}
 
         .block-container {{
@@ -358,9 +373,12 @@ def apply_theme() -> str:
 
         .stButton button[kind="primary"],
         .stDownloadButton button[kind="primary"] {{
-            background: var(--acm-accent);
-            color: var(--acm-accent-text);
-            border-color: var(--acm-accent);
+            background: var(--acm-primary-gradient);
+            color: #FFFFFF;
+            border: 0;
+            min-height: 42px;
+            padding: 8px 16px;
+            box-shadow: 0 7px 16px rgba(67, 56, 202, 0.16);
         }}
 
         .stButton button[kind="secondary"],
@@ -500,6 +518,29 @@ def apply_theme() -> str:
             font-size: 24px;
             font-weight: 700;
             margin-top: 5px;
+        }}
+
+        .acm-selection-empty {{
+            margin: 14px 0 20px;
+            padding: 16px 18px;
+            border: 1px dashed var(--acm-border);
+            border-radius: 12px;
+            background: var(--acm-surface-alt);
+            color: var(--acm-secondary);
+            text-align: center;
+            font-size: 14px;
+        }}
+
+        .acm-data-table tbody tr:nth-child(even) {{
+            background: var(--acm-surface-alt);
+        }}
+
+        [data-testid="stPlotlyChart"] {{
+            background: var(--acm-surface);
+            border: 1px solid var(--acm-border);
+            border-radius: 14px;
+            padding: 8px;
+            overflow: hidden;
         }}
 
         @media (max-width: 900px) {{
