@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .streamlit/secrets.toml
 .vscode/
+data/student_profiles.sqlite3
+data/resumes/

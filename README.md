@@ -6,3 +6,16 @@ To run this project firstly run
 4. Use this command to activate your virtual environment venv\Scripts\activate
 5. Run `pip install -r requirements.txt` to install the required dependencies.
 6. streamlit run app.py to run this project. 
+
+## API configuration
+
+Add keys through Streamlit secrets or environment variables:
+
+```toml
+# .streamlit/secrets.toml
+GEMINI_API_KEY = "..."
+TAVILY_API_KEY = "..."
+```
+
+`GEMINI_API_KEY` and `TAVILY_API_KEY` are never stored in source code. The
+`.streamlit/secrets.toml` file is excluded by `.gitignore`.

@@ -2,3 +2,5 @@ pandas
 pypdf
 plotly
 streamlit
+requests
+python-docx
