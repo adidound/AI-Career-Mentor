@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import streamlit as st
+from services.profile_store import get_profile
 
 
 WORKSPACE_PAGES = [
@@ -73,5 +74,13 @@ def render_sidebar(on_navigation_change=None) -> str:
             options=["Light", "Dark"],
             key="theme",
         )
+        profile_id = st.session_state.get("active_profile_id")
+        if profile_id:
+            profile = get_profile(profile_id)
+            if profile:
+                st.divider()
+                st.caption("ACTIVE PROFILE")
+                st.write(profile["name"])
+                st.caption(profile["email"])
 
     return st.session_state["active_page"]

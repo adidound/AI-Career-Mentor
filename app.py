@@ -15,10 +15,19 @@ from services.resume_pdf_extractor import extract_pdf_pages
 from services.resume_skill_extractor import extract_resume_skills
 from services.skill_classifier import classify_skill
 from services.skill_normalizer import normalize_skills
+from services.profile_store import (
+    initialize_profile_database,
+    create_profile,
+    get_profiles_by_email,
+    get_profile,
+    update_profile_details,
+    update_profile_analysis,
+    delete_profile,
+)
+from services.learning_recommender import get_learning_resources
 from ui.layout import render_page_header
 from ui.sidebar import render_sidebar
 from ui.theme import apply_theme
-
 
 st.set_page_config(
     page_title="AI Career Mentor",
@@ -54,6 +63,7 @@ PROFILE_DEFAULTS = {
 
 
 def initialize_profile_state() -> None:
+    initialize_profile_database()
     if "profile_draft" not in st.session_state:
         st.session_state["profile_draft"] = PROFILE_DEFAULTS.copy()
 
@@ -72,6 +82,17 @@ def initialize_profile_state() -> None:
         st.session_state["active_page"] = "Overview"
     if "last_rendered_page" not in st.session_state:
         st.session_state["last_rendered_page"] = "Overview"
+    if "active_profile_id" not in st.session_state:
+        st.session_state["active_profile_id"] = None
+    if st.session_state["active_profile_id"]:
+        saved_profile = get_profile(st.session_state["active_profile_id"])
+        if saved_profile:
+            analysis = saved_profile.get("analysis")
+            if analysis:
+                st.session_state["career_analysis"] = analysis
+        else:
+            st.session_state["active_profile_id"] = None
+            st.session_state.pop("career_analysis", None)
 
 
 def save_profile_draft() -> None:
@@ -99,6 +120,31 @@ def save_resume_upload() -> None:
     )
 
 
+def extract_docx_resume_text(resume_bytes: bytes) -> list:
+    try:
+        from docx import Document
+        from io import BytesIO
+    except ImportError as error:
+        raise ValueError(
+            "DOCX support is not installed. Install python-docx and try again."
+        ) from error
+
+    document = Document(BytesIO(resume_bytes))
+    lines = []
+    for paragraph in document.paragraphs:
+        if paragraph.text.strip():
+            lines.append(paragraph.text.strip())
+    for table in document.tables:
+        for row in table.rows:
+            lines.append(" | ".join(
+                cell.text.strip() for cell in row.cells if cell.text.strip()
+            ))
+    text = "\n".join(lines).strip()
+    if not text:
+        raise ValueError("No selectable text was found in this DOCX resume.")
+    return [{"page": 1, "text": text}]
+
+
 def navigate_to(page: str) -> None:
     st.session_state["active_page"] = page
 
@@ -111,6 +157,7 @@ def generate_profile_analysis(
     skills_text: str,
     resume_bytes: bytes | None,
     career_stage: str,
+    resume_filename: str = "",
 ) -> dict:
     candidate_profile = None
     if profile_source == "Manual entry":
@@ -124,8 +171,12 @@ def generate_profile_analysis(
             raise ValueError("Please enter at least one valid skill.")
     else:
         if not resume_bytes:
-            raise ValueError("Upload a resume PDF before analyzing your profile.")
-        pages = extract_pdf_pages(resume_bytes)
+            raise ValueError("Upload a resume PDF or DOCX before analyzing your profile.")
+        suffix = resume_filename.lower().rsplit(".", 1)[-1] if "." in resume_filename else ""
+        if suffix == "docx":
+            pages = extract_docx_resume_text(resume_bytes)
+        else:
+            pages = extract_pdf_pages(resume_bytes)
         parsed_pages = parse_resume_pages(pages)
         extracted_skill_mentions = extract_resume_skills(parsed_pages)
         candidate_profile = build_candidate_profile(
@@ -419,120 +470,227 @@ def render_onboarding() -> None:
 
 
 def render_profile(analysis) -> None:
-    st.markdown("### Build your career profile")
+    st.markdown("### Your saved profile")
     st.caption(
-        "Add your background and skills manually, or let us identify skills "
-        "from a text-based PDF resume."
-    )
-    st.markdown("#### Choose how to add your skills")
-    profile_source = st.radio(
-        "How would you like to add your skills?",
-        ["Manual entry", "Resume PDF"],
-        horizontal=True,
-        key="profile_source",
-        on_change=save_profile_draft,
+        "Create a persistent profile once, or access one previously saved with "
+        "its registered email address."
     )
 
-    resume_file = None
-    if profile_source == "Resume PDF":
+    create_tab, access_tab, manage_tab = st.tabs(
+        ["Create New Profile", "Access Saved Profile", "Manage Active Profile"]
+    )
+
+    with create_tab:
         with st.container(border=True):
-            st.markdown("#### Resume PDF")
-            st.caption(
-                "Upload a text-based PDF. Scanned image-only resumes are not supported."
-            )
-            resume_file = st.file_uploader(
-                "Choose a resume",
-                type=["pdf"],
-                help="Text-based PDFs are supported; scanned PDFs are not.",
-                key="profile_resume_upload",
-                on_change=save_resume_upload,
-            )
-
-    with st.container(border=True):
-        st.markdown("#### Personal information")
-        profile_left, profile_right = st.columns(2)
-        with profile_left:
-            student_name = st.text_input(
-                "Name",
-                placeholder="Enter your name",
-                key="profile_name",
-                on_change=save_profile_draft,
-            )
-            education = st.selectbox(
-                "Education",
-                EDUCATION_OPTIONS,
-                key="profile_education",
-                on_change=save_profile_draft,
-            )
-        with profile_right:
-            interests = st.text_input(
-                "Career interests",
-                placeholder="AI, Data Science, Cloud...",
-                key="profile_interests",
-                on_change=save_profile_draft,
-            )
-            career_stage = st.selectbox(
-                "Career stage",
-                CAREER_STAGES,
-                key="profile_career_stage",
-                on_change=save_profile_draft,
-            )
-
-    skills_text = ""
-    if profile_source == "Manual entry":
-        with st.container(border=True):
-            st.markdown("#### Skills")
-            st.caption("Separate each skill with a comma.")
-            skills_text = st.text_area(
-                "Your skills",
-                placeholder="Python, SQL, Machine Learning",
-                height=130,
-                help="Separate skills with commas.",
-                key="profile_skills",
-                on_change=save_profile_draft,
-            )
-    submitted = st.button(
-        "Analyze My Profile",
-        width="stretch",
-        type="primary",
-        key="analyze_profile_button",
-    )
-
-    if submitted:
-        save_profile_draft()
-        resume_bytes = (
-            resume_file.getvalue()
-            if resume_file is not None
-            else st.session_state["profile_draft"].get("resume_bytes")
-        )
-        try:
-            with st.spinner("Extracting your profile and calculating career matches..."):
-                new_analysis = generate_profile_analysis(
-                    student_name=student_name,
-                    education=education,
-                    interests=interests,
-                    profile_source=profile_source,
-                    skills_text=skills_text,
-                    resume_bytes=resume_bytes,
-                    career_stage=career_stage,
+            email = st.text_input("Email address", key="create_profile_email")
+            name = st.text_input("Student name", key="create_profile_name")
+            col1, col2 = st.columns(2)
+            with col1:
+                education = st.selectbox("Education", EDUCATION_OPTIONS, key="create_profile_education")
+                career_stage = st.selectbox("Career stage", CAREER_STAGES, key="create_profile_stage")
+            with col2:
+                interests = st.text_input("Career interests", key="create_profile_interests")
+                profile_source = st.radio(
+                    "Profile source",
+                    ["Manual entry", "Resume PDF/DOCX"],
+                    horizontal=True,
+                    key="create_profile_source",
                 )
-        except ValueError as error:
-            st.session_state.pop("career_analysis", None)
-            st.error(str(error))
-        except Exception as error:
-            st.error(
-                "Unable to generate recommendations. "
-                "Check your project data and service modules."
-            )
-            st.exception(error)
+
+            skills_text = ""
+            resume_file = None
+            if profile_source == "Manual entry":
+                skills_text = st.text_area(
+                    "Skills (comma separated)",
+                    placeholder="Python, SQL, Machine Learning",
+                    key="create_profile_skills",
+                )
+            else:
+                resume_file = st.file_uploader(
+                    "Choose a resume",
+                    type=["pdf", "docx"],
+                    key="create_profile_resume",
+                )
+
+            if st.button("Create & Analyze Profile", type="primary", width="stretch", key="create_profile_button"):
+                if not email.strip():
+                    st.error("Email address is required.")
+                elif not name.strip():
+                    st.error("Student name is required.")
+                else:
+                    resume_bytes = resume_file.getvalue() if resume_file else None
+                    filename = resume_file.name if resume_file else ""
+                    try:
+                        with st.spinner("Extracting profile data and calculating career matches..."):
+                            new_analysis = generate_profile_analysis(
+                                name, education, interests, profile_source,
+                                skills_text, resume_bytes, career_stage,
+                                resume_filename=filename,
+                            )
+                        candidate_profile = new_analysis["candidate_profile"]
+                        if candidate_profile is None:
+                            candidate_profile = {
+                                "name": name,
+                                "education": education,
+                                "interests": interests,
+                                "extracted_skills": [],
+                                "canonical_skills": new_analysis["skills"],
+                                "skills": [],
+                            }
+                        profile = create_profile(
+                            name=name,
+                            email=email,
+                            education=education,
+                            interests=interests,
+                            career_stage=career_stage,
+                            profile_source=profile_source,
+                            candidate_profile=candidate_profile,
+                            analysis=new_analysis,
+                            resume_bytes=resume_bytes,
+                            original_filename=filename,
+                            resume_metadata={"filename": filename} if filename else {},
+                        )
+                        st.session_state["active_profile_id"] = profile["id"]
+                        st.session_state["career_analysis"] = new_analysis
+                        st.session_state["selected_career_family"] = None
+                        st.success(f"Profile created and saved for {email.strip().lower()}.")
+                    except ValueError as error:
+                        st.error(str(error))
+                    except Exception as error:
+                        st.error("Unable to create the profile.")
+                        st.exception(error)
+
+    with access_tab:
+        lookup_email = st.text_input("Registered email address", key="lookup_profile_email")
+        if st.button("Find My Profiles", key="lookup_profile_button"):
+            st.session_state["profile_lookup_results"] = get_profiles_by_email(lookup_email)
+        results = st.session_state.get("profile_lookup_results", [])
+        if lookup_email and not results:
+            st.info("No saved profile was found for this email.")
+        if results:
+            labels = {
+                f"{profile['name']} · {profile['email']}": profile["id"]
+                for profile in results
+            }
+            selected_label = st.selectbox("Saved profile", list(labels), key="saved_profile_selector")
+            if st.button("Access This Profile", type="primary", key="access_profile_button"):
+                profile_id = labels[selected_label]
+                saved_profile = get_profile(profile_id)
+                if saved_profile and saved_profile.get("analysis"):
+                    st.session_state["active_profile_id"] = profile_id
+                    st.session_state["career_analysis"] = saved_profile["analysis"]
+                    st.session_state["selected_career_family"] = None
+                    st.success("Saved profile restored.")
+                else:
+                    st.error("This profile's saved analysis is unavailable.")
+        if st.session_state.get("active_profile_id"):
+            if st.button("Logout / Switch Profile", key="logout_profile_button"):
+                st.session_state["active_profile_id"] = None
+                st.session_state.pop("career_analysis", None)
+                st.session_state.pop("profile_lookup_results", None)
+                st.session_state["active_page"] = "Overview"
+                st.success("Profile session cleared.")
+
+    with manage_tab:
+        profile_id = st.session_state.get("active_profile_id")
+        if not profile_id:
+            st.info("Access or create a profile before managing saved details.")
         else:
-            st.session_state["career_analysis"] = new_analysis
-            st.session_state["selected_career_family"] = None
-            st.session_state["show_all_career_families"] = False
-            st.success(
-                "Analysis complete. Your profile, career matches, and skill gaps "
-                "are ready to review below."
-            )
+            saved_profile = get_profile(profile_id)
+            if not saved_profile:
+                st.error("The active profile is no longer available.")
+            else:
+                st.markdown("#### View saved profile")
+                left, right = st.columns(2)
+                with left:
+                    st.write(f"**Name:** {saved_profile['name']}")
+                    st.write(f"**Email:** {saved_profile['email']}")
+                with right:
+                    st.write(f"**Education:** {saved_profile.get('education') or 'Not provided'}")
+                    st.write(f"**Career stage:** {saved_profile.get('career_stage') or 'Not provided'}")
+                st.write(f"**Career interests:** {saved_profile.get('interests') or 'Not provided'}")
+                display_skill_list(saved_profile["analysis"].get("skills", []))
+
+                st.divider()
+                st.markdown("#### Edit profile details")
+                edit_name = st.text_input("Name", value=saved_profile["name"], key="edit_profile_name")
+                edit_email = st.text_input("Email", value=saved_profile["email"], key="edit_profile_email")
+                edit_education = st.selectbox(
+                    "Education", EDUCATION_OPTIONS,
+                    index=EDUCATION_OPTIONS.index(saved_profile["education"])
+                    if saved_profile["education"] in EDUCATION_OPTIONS else EDUCATION_OPTIONS.index("Other"),
+                    key="edit_profile_education",
+                )
+                edit_interests = st.text_input(
+                    "Career interests", value=saved_profile.get("interests", ""),
+                    key="edit_profile_interests",
+                )
+                edit_stage = st.selectbox(
+                    "Career stage", CAREER_STAGES,
+                    index=CAREER_STAGES.index(saved_profile["career_stage"])
+                    if saved_profile["career_stage"] in CAREER_STAGES else 0,
+                    key="edit_profile_stage",
+                )
+                if st.button("Save Profile Details", key="save_profile_details"):
+                    try:
+                        updated = update_profile_details(
+                            profile_id, edit_name, edit_email,
+                            edit_education, edit_interests, edit_stage,
+                        )
+                        st.session_state["career_analysis"]["name"] = edit_name
+                        st.session_state["career_analysis"]["education"] = edit_education
+                        st.session_state["career_analysis"]["interests"] = edit_interests
+                        st.session_state["career_analysis"]["student_stage"] = edit_stage
+                        update_profile_analysis(
+                            profile_id, updated["profile_source"],
+                            updated["candidate_profile"], st.session_state["career_analysis"],
+                            None, "", updated["resume_metadata"],
+                        )
+                        st.success("Profile details updated.")
+                    except ValueError as error:
+                        st.error(str(error))
+
+                st.divider()
+                st.markdown("#### Update resume")
+                st.caption("A new resume replaces the saved resume-derived skills and refreshes dependent analysis.")
+                updated_resume = st.file_uploader(
+                    "Choose an updated resume", type=["pdf", "docx"],
+                    key="update_profile_resume",
+                )
+                if st.button("Reprocess Updated Resume", type="primary", key="reprocess_profile_resume"):
+                    if updated_resume is None:
+                        st.error("Choose a PDF or DOCX resume to update.")
+                    else:
+                        try:
+                            new_analysis = generate_profile_analysis(
+                                edit_name, edit_education, edit_interests,
+                                "Resume PDF/DOCX", "", updated_resume.getvalue(),
+                                edit_stage, resume_filename=updated_resume.name,
+                            )
+                            candidate_profile = new_analysis["candidate_profile"]
+                            update_profile_analysis(
+                                profile_id, "Resume PDF/DOCX", candidate_profile,
+                                new_analysis, updated_resume.getvalue(),
+                                updated_resume.name,
+                                {"filename": updated_resume.name},
+                            )
+                            st.session_state["career_analysis"] = new_analysis
+                            st.session_state["selected_career_family"] = None
+                            st.success("Resume processed and saved; career analysis refreshed.")
+                        except ValueError as error:
+                            st.error(str(error))
+
+                st.divider()
+                st.markdown("#### Delete profile")
+                confirm_delete = st.checkbox("I understand this permanently deletes the profile and saved resume.", key="confirm_delete_profile")
+                if st.button("Delete This Profile", type="secondary", key="delete_profile_button"):
+                    if not confirm_delete:
+                        st.error("Confirm deletion before continuing.")
+                    else:
+                        delete_profile(profile_id)
+                        st.session_state["active_profile_id"] = None
+                        st.session_state.pop("career_analysis", None)
+                        st.success("Profile deleted.")
 
     analysis = st.session_state.get("career_analysis")
     if analysis:
@@ -921,6 +1079,9 @@ def render_learning_roadmap(analysis, families_df: pd.DataFrame) -> None:
     metrics1, metrics2 = st.columns(2)
     metrics1.metric("Prioritized focus areas", len(targets))
     metrics2.metric("Recommended roles considered", len(roles))
+    if st.button("Refresh Recommendations", key="refresh_learning_resources"):
+        st.cache_data.clear()
+        st.rerun()
 
     if not targets:
         st.info("No missing skill targets were identified for this career family.")
@@ -944,6 +1105,58 @@ def render_learning_roadmap(analysis, families_df: pd.DataFrame) -> None:
                 st.caption(f"Skill area: {category}")
             if source_roles:
                 st.write("Relevant recommended roles: " + ", ".join(source_roles))
+
+            st.markdown("#### Recommended Learning Resources")
+            proficiency = None
+            candidate_profile = analysis.get("candidate_profile") or {}
+            for skill_record in candidate_profile.get("skills", []):
+                if str(skill_record.get("canonical_skill", "")).lower() == str(target).lower():
+                    proficiency = skill_record.get("proficiency")
+
+            with st.spinner("Finding and evaluating learning resources..."):
+                resource_result = get_learning_resources({
+                    "focus_area": target,
+                    "career_family": family_name,
+                    "skill_category": category,
+                    "existing_skills": analysis.get("skills", []),
+                    "recommended_roles": source_roles or [
+                        role.get("Career") for role in roles
+                        if role.get("Career")
+                    ],
+                    "student_proficiency": proficiency,
+                })
+
+            if resource_result["status"] != "ok":
+                st.info(resource_result["message"])
+            else:
+                for resource_index, resource in enumerate(resource_result["resources"], start=1):
+                    details = []
+                    if resource.get("difficulty"):
+                        details.append(f"Difficulty: {resource['difficulty']}")
+                    if resource.get("free_paid"):
+                        details.append(str(resource["free_paid"]).title())
+                    if resource.get("resource_type"):
+                        details.append(str(resource["resource_type"]).title())
+
+                    with st.expander(
+                        f"{resource_index}. {resource['title']} · {resource['platform']}",
+                        expanded=(resource_index == 1),
+                    ):
+                        if resource.get("description"):
+                            st.write(resource["description"])
+                        if resource.get("why_relevant"):
+                            st.markdown(f"**Why this is relevant:** {resource['why_relevant']}")
+                        if details:
+                            st.caption(" · ".join(details))
+                        st.progress(
+                            int(resource["relevance"]) / 100,
+                            text=f"Relevance: {int(resource['relevance'])}%"
+                        )
+                        st.link_button(
+                            "Explore Course / Start Learning",
+                            resource["url"],
+                            width="stretch",
+                        )
 
 
 def render_career_insights(analysis, families_df: pd.DataFrame) -> None:
