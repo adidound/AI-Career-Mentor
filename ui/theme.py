@@ -35,23 +35,28 @@ THEMES = {
     },
     "Dark": {
         "background": "#0B1120",
-        "sidebar": "#17172B",
+        "sidebar": "#111827",
         "surface": "#172337",
         "surface_alt": "#1E293B",
         "elevated": "#1E293B",
         "primary": "#F8FAFC",
         "secondary": "#CBD5E1",
         "muted": "#94A3B8",
-        "accent": "#6366F1",
+        "accent": "#4F46E5",
         "accent_text": "#FFFFFF",
-        "violet": "#8B5CF6",
-        "accent_hover_start": "#4F46E5",
-        "accent_hover_end": "#7C3AED",
+        "violet": "#7C3AED",
+        "accent_hover_start": "#6366F1",
+        "accent_hover_end": "#8B5CF6",
         "secondary_button_background": "#293449",
         "secondary_button_text": "#E0E7FF",
         "secondary_button_hover": "#334155",
         "secondary_button_hover_text": "#F8FAFC",
         "secondary_button_border": "#475569",
+        "cyan": "#22D3EE",
+        "teal": "#2DD4BF",
+        "emerald": "#34D399",
+        "amber": "#FBBF24",
+        "rose": "#FB7185",
         "coral": "#FB7185",
         "success": "#34D399",
         "warning": "#FBBF24",
@@ -66,14 +71,11 @@ THEMES = {
 
 
 def initialize_theme() -> str:
-    if "theme" not in st.session_state:
-        st.session_state["theme"] = "Light"
-    return st.session_state["theme"]
+    return "Dark"
 
 
 def get_theme() -> dict:
-    theme_name = initialize_theme()
-    return THEMES[theme_name]
+    return THEMES["Dark"]
 
 
 def apply_theme() -> str:
@@ -112,9 +114,15 @@ def apply_theme() -> str:
             --acm-secondary-button-border: {tokens["secondary_button_border"]};
             --acm-primary-gradient: linear-gradient(110deg, {tokens["accent"]}, {tokens["violet"]});
             --acm-primary-gradient-hover: linear-gradient(110deg, {tokens["accent_hover_start"]}, {tokens["accent_hover_end"]});
-            --acm-active-gradient: linear-gradient(110deg, #4338CA, #7C3AED);
+            --acm-secondary-gradient: linear-gradient(110deg, #6366F1, #8B5CF6);
+            --acm-active-gradient: var(--acm-primary-gradient);
             --acm-positive-gradient: linear-gradient(110deg, {tokens["success"]}, #10B981);
             --acm-warning-gradient: linear-gradient(110deg, {tokens["warning"]}, #F59E0B);
+            --acm-cyan: {tokens.get("cyan", "#22D3EE")};
+            --acm-teal: {tokens.get("teal", "#2DD4BF")};
+            --acm-emerald: {tokens.get("emerald", tokens["success"])};
+            --acm-amber: {tokens.get("amber", tokens["warning"])};
+            --acm-rose: {tokens.get("rose", tokens["error"])};
         }}
 
         html, body, [data-testid="stAppViewContainer"] {{
@@ -597,6 +605,30 @@ def apply_theme() -> str:
         }}
 
         .acm-page-header p {{
+            color: var(--acm-secondary);
+            margin: 0;
+            font-size: 15px;
+        }}
+
+        .acm-auth-hero {{
+            max-width: 860px;
+            margin: 3rem auto 1.5rem;
+            padding: 28px 32px;
+            background: linear-gradient(120deg, var(--acm-surface), var(--acm-surface-alt));
+            border: 1px solid var(--acm-border);
+            border-left: 4px solid var(--acm-accent);
+            border-radius: 16px;
+            text-align: center;
+        }}
+
+        .acm-auth-hero h1 {{
+            color: var(--acm-primary);
+            font-size: 28px;
+            line-height: 1.25;
+            margin: 0 0 8px;
+        }}
+
+        .acm-auth-hero p {{
             color: var(--acm-secondary);
             margin: 0;
             font-size: 15px;

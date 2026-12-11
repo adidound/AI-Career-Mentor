@@ -23,7 +23,7 @@ PAGE_ICONS = {
 }
 
 
-def render_sidebar(on_navigation_change=None) -> str:
+def render_sidebar(on_navigation_change=None, on_logout=None) -> str:
     if "active_page" not in st.session_state:
         st.session_state["active_page"] = "Overview"
 
@@ -68,19 +68,23 @@ def render_sidebar(on_navigation_change=None) -> str:
             )
 
         st.divider()
-        st.caption("PREFERENCES")
-        st.selectbox(
-            "Theme",
-            options=["Light", "Dark"],
-            key="theme",
-        )
+        st.caption("ACCOUNT")
+        st.write(st.session_state.get("authenticated_user_email", ""))
         profile_id = st.session_state.get("active_profile_id")
         if profile_id:
-            profile = get_profile(profile_id)
+            profile = get_profile(
+                profile_id,
+                st.session_state["authenticated_user_id"],
+            )
             if profile:
                 st.divider()
                 st.caption("ACTIVE PROFILE")
                 st.write(profile["name"])
-                st.caption(profile["email"])
+        st.button(
+            "Logout",
+            key="account_logout",
+            width="stretch",
+            on_click=on_logout,
+        )
 
     return st.session_state["active_page"]
