@@ -5,39 +5,61 @@ import streamlit as st
 
 THEMES = {
     "Light": {
-        "background": "#F8FAFC",
+        "background": "#F1F5F9",
         "sidebar": "#17172B",
         "surface": "#FFFFFF",
-        "surface_alt": "#F1F5F9",
-        "primary": "#1E293B",
-        "secondary": "#64748B",
+        "surface_alt": "#E8EEF5",
+        "elevated": "#FFFFFF",
+        "primary": "#0F172A",
+        "secondary": "#475569",
+        "muted": "#64748B",
         "accent": "#4338CA",
         "accent_text": "#FFFFFF",
         "violet": "#7C3AED",
-        "coral": "#EA580C",
-        "success": "#0D9488",
-        "warning": "#F59E0B",
-        "border": "#DDE3EC",
-        "sidebar_text": "#F4F5FA",
-        "sidebar_muted": "#AEB6CA",
+        "accent_hover_start": "#3730A3",
+        "accent_hover_end": "#6D28D9",
+        "secondary_button_background": "#EEF2FF",
+        "secondary_button_text": "#3730A3",
+        "secondary_button_hover": "#E0E7FF",
+        "secondary_button_hover_text": "#312E81",
+        "secondary_button_border": "#C7D2FE",
+        "coral": "#E11D48",
+        "success": "#059669",
+        "warning": "#D97706",
+        "error": "#E11D48",
+        "border": "#CBD5E1",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_muted": "#CBD5E1",
+        "sidebar_icon": "#A5B4FC",
         "color_scheme": "light",
     },
     "Dark": {
-        "background": "#111827",
+        "background": "#0B1120",
         "sidebar": "#17172B",
-        "surface": "#1F2937",
-        "surface_alt": "#273449",
+        "surface": "#172337",
+        "surface_alt": "#1E293B",
+        "elevated": "#1E293B",
         "primary": "#F8FAFC",
         "secondary": "#CBD5E1",
-        "accent": "#7C3AED",
+        "muted": "#94A3B8",
+        "accent": "#6366F1",
         "accent_text": "#FFFFFF",
-        "violet": "#A78BFA",
-        "coral": "#FB923C",
+        "violet": "#8B5CF6",
+        "accent_hover_start": "#4F46E5",
+        "accent_hover_end": "#7C3AED",
+        "secondary_button_background": "#293449",
+        "secondary_button_text": "#E0E7FF",
+        "secondary_button_hover": "#334155",
+        "secondary_button_hover_text": "#F8FAFC",
+        "secondary_button_border": "#475569",
+        "coral": "#FB7185",
         "success": "#34D399",
         "warning": "#FBBF24",
-        "border": "#38465A",
-        "sidebar_text": "#F4F5FA",
-        "sidebar_muted": "#AEB6CA",
+        "error": "#FB7185",
+        "border": "#334155",
+        "sidebar_text": "#FFFFFF",
+        "sidebar_muted": "#CBD5E1",
+        "sidebar_icon": "#A5B4FC",
         "color_scheme": "dark",
     },
 }
@@ -66,21 +88,33 @@ def apply_theme() -> str:
             color-scheme: {tokens["color_scheme"]};
             --acm-background: {tokens["background"]};
             --acm-sidebar: {tokens["sidebar"]};
+            --acm-sidebar-text: {tokens["sidebar_text"]};
+            --acm-sidebar-muted: {tokens["sidebar_muted"]};
+            --acm-sidebar-icon: {tokens["sidebar_icon"]};
             --acm-surface: {tokens["surface"]};
             --acm-surface-alt: {tokens["surface_alt"]};
             --acm-primary: {tokens["primary"]};
             --acm-secondary: {tokens["secondary"]};
+            --acm-muted: {tokens["muted"]};
             --acm-accent: {tokens["accent"]};
             --acm-accent-text: {tokens["accent_text"]};
             --acm-violet: {tokens["violet"]};
             --acm-coral: {tokens["coral"]};
             --acm-success: {tokens["success"]};
             --acm-warning: {tokens["warning"]};
+            --acm-error: {tokens["error"]};
             --acm-border: {tokens["border"]};
-            --acm-primary-gradient: linear-gradient(110deg, #4338CA, #7C3AED, #06B6D4);
+            --acm-elevated: {tokens["elevated"]};
+            --acm-secondary-button-background: {tokens["secondary_button_background"]};
+            --acm-secondary-button-text: {tokens["secondary_button_text"]};
+            --acm-secondary-button-hover: {tokens["secondary_button_hover"]};
+            --acm-secondary-button-hover-text: {tokens["secondary_button_hover_text"]};
+            --acm-secondary-button-border: {tokens["secondary_button_border"]};
+            --acm-primary-gradient: linear-gradient(110deg, {tokens["accent"]}, {tokens["violet"]});
+            --acm-primary-gradient-hover: linear-gradient(110deg, {tokens["accent_hover_start"]}, {tokens["accent_hover_end"]});
             --acm-active-gradient: linear-gradient(110deg, #4338CA, #7C3AED);
-            --acm-positive-gradient: linear-gradient(110deg, #0D9488, #10B981);
-            --acm-warning-gradient: linear-gradient(110deg, #EA580C, #F59E0B);
+            --acm-positive-gradient: linear-gradient(110deg, {tokens["success"]}, #10B981);
+            --acm-warning-gradient: linear-gradient(110deg, {tokens["warning"]}, #F59E0B);
         }}
 
         html, body, [data-testid="stAppViewContainer"] {{
@@ -98,7 +132,7 @@ def apply_theme() -> str:
 
         [data-testid="stSidebar"] {{
             background: {tokens["sidebar"]};
-            border-right: 1px solid {tokens["border"]};
+            border-right: 1px solid #25253A;
         }}
 
         [data-testid="stSidebar"] > div:first-child {{
@@ -108,25 +142,25 @@ def apply_theme() -> str:
 
         [data-testid="stSidebar"] *,
         [data-testid="stSidebar"] label {{
-            color: {tokens["sidebar_text"]};
+            color: var(--acm-sidebar-text);
         }}
 
         [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{
-            color: {tokens["sidebar_muted"]};
+            color: var(--acm-sidebar-muted);
         }}
 
         [data-testid="stSidebar"] .stButton {{
             margin: 3px 0;
         }}
 
-        [data-testid="stSidebar"] .stButton button {{
+        [data-testid="stSidebar"] .stButton > button {{
             min-height: 46px;
             justify-content: flex-start;
             border: 1px solid transparent;
             border-radius: 11px;
             padding: 10px 12px;
             background: transparent;
-            color: {tokens["sidebar_muted"]};
+            color: var(--acm-sidebar-muted) !important;
             font-family: Inter, sans-serif;
             font-size: 14px;
             font-weight: 650;
@@ -137,15 +171,50 @@ def apply_theme() -> str:
 
         [data-testid="stSidebar"] .stButton button:hover {{
             background: rgba(255, 255, 255, 0.08);
-            color: {tokens["sidebar_text"]};
+            color: var(--acm-sidebar-text) !important;
             transform: translateX(2px);
         }}
 
-        [data-testid="stSidebar"] .stButton button[kind="primary"] {{
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] {{
             background: var(--acm-active-gradient);
-            color: #FFFFFF;
+            color: #FFFFFF !important;
             border-color: rgba(167, 139, 250, 0.35);
             box-shadow: 0 8px 18px rgba(67, 56, 202, 0.22);
+        }}
+
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] *,
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] p,
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] span {{
+            color: #FFFFFF !important;
+            opacity: 1;
+        }}
+
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"] {{
+            background: transparent !important;
+            color: #CBD5E1 !important;
+            border-color: transparent !important;
+            box-shadow: none !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"] *,
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"] p,
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"] span {{
+            color: #CBD5E1 !important;
+            opacity: 1;
+        }}
+
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"] p::first-letter {{
+            color: var(--acm-sidebar-icon) !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover {{
+            background: rgba(255, 255, 255, 0.08) !important;
+            color: #FFFFFF !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover *,
+        [data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover p {{
+            color: #FFFFFF !important;
         }}
 
         [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {{
@@ -160,7 +229,7 @@ def apply_theme() -> str:
         }}
 
         [data-testid="stSidebar"] [data-testid="stSelectbox"] label {{
-            color: {tokens["sidebar_muted"]};
+            color: var(--acm-sidebar-muted);
             font-size: 12px;
             font-weight: 600;
         }}
@@ -208,6 +277,10 @@ def apply_theme() -> str:
             color: var(--acm-secondary);
         }}
 
+        [data-testid="stCaptionContainer"] {{
+            color: var(--acm-muted);
+        }}
+
         html, body, [data-testid="stAppViewContainer"] {{
             font-family: Inter, Manrope, ui-sans-serif, system-ui, -apple-system,
                 BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -218,8 +291,8 @@ def apply_theme() -> str:
         }}
 
         .block-container {{
-            max-width: 1280px;
-            padding: 2rem 2rem 3rem;
+            max-width: 1440px;
+            padding: 2.25rem 3rem 3.25rem;
         }}
 
         [data-testid="stVerticalBlock"] {{
@@ -318,7 +391,7 @@ def apply_theme() -> str:
         }}
 
         [data-testid="stSidebar"] [data-testid="stSelectbox"] [role="group"] {{
-            color: {tokens["sidebar_text"]};
+            color: var(--acm-sidebar-text);
             background: {tokens["sidebar"]};
             border-color: rgba(255, 255, 255, 0.2);
         }}
@@ -357,38 +430,125 @@ def apply_theme() -> str:
             padding: 20px;
         }}
 
-        .stButton button,
-        .stDownloadButton button {{
+        .stButton > button,
+        .stDownloadButton > button {{
             border-radius: 10px;
             border: 1px solid var(--acm-border);
             font-weight: 600;
+            min-height: 44px;
+            padding: 9px 18px;
             transition: transform 150ms ease, box-shadow 150ms ease;
         }}
 
-        .stButton button:hover,
-        .stDownloadButton button:hover {{
+        .stButton > button:hover,
+        .stDownloadButton > button:hover {{
             transform: translateY(-1px);
             box-shadow: 0 5px 14px rgba(35, 48, 82, 0.12);
         }}
 
-        .stButton button[kind="primary"],
-        .stDownloadButton button[kind="primary"] {{
+        .stButton > button[kind="primary"],
+        .stDownloadButton > button[kind="primary"] {{
             background: var(--acm-primary-gradient);
-            color: #FFFFFF;
+            color: #FFFFFF !important;
             border: 0;
-            min-height: 42px;
-            padding: 8px 16px;
-            box-shadow: 0 7px 16px rgba(67, 56, 202, 0.16);
+            min-height: 44px;
+            padding: 9px 18px;
+            font-weight: 600;
+            box-shadow: 0 5px 14px rgba(67, 56, 202, 0.2);
         }}
 
-        .stButton button[kind="secondary"],
-        .stButton button[kind="tertiary"] {{
-            background: var(--acm-surface);
-            color: var(--acm-primary);
+        .stButton > button[kind="primary"] *,
+        .stButton > button[kind="primary"] p,
+        .stButton > button[kind="primary"] span,
+        .stDownloadButton > button[kind="primary"] *,
+        .stDownloadButton > button[kind="primary"] p,
+        .stDownloadButton > button[kind="primary"] span {{
+            color: #FFFFFF !important;
+            opacity: 1;
         }}
 
-        .stButton button:focus-visible,
-        .stDownloadButton button:focus-visible {{
+        .stButton > button[kind="primary"]:hover,
+        .stDownloadButton > button[kind="primary"]:hover {{
+            background: var(--acm-primary-gradient-hover);
+            box-shadow: 0 7px 18px rgba(67, 56, 202, 0.28);
+        }}
+
+        .stButton > button[kind="primary"]:active,
+        .stDownloadButton > button[kind="primary"]:active {{
+            background: var(--acm-primary-gradient-hover);
+            color: #FFFFFF !important;
+            transform: translateY(0);
+        }}
+
+        .stButton > button[kind="primary"]:disabled,
+        .stButton > button[kind="primary"][aria-disabled="true"],
+        .stDownloadButton > button[kind="primary"]:disabled,
+        .stDownloadButton > button[kind="primary"][aria-disabled="true"] {{
+            background: var(--acm-surface-alt);
+            color: var(--acm-muted) !important;
+            box-shadow: none;
+            cursor: not-allowed;
+        }}
+
+        .stButton > button[kind="primary"]:disabled *,
+        .stButton > button[kind="primary"][aria-disabled="true"] *,
+        .stDownloadButton > button[kind="primary"]:disabled *,
+        .stDownloadButton > button[kind="primary"][aria-disabled="true"] * {{
+            color: var(--acm-muted) !important;
+            opacity: 1;
+        }}
+
+        .stButton > button[kind="secondary"],
+        .stButton > button[kind="tertiary"],
+        .stDownloadButton > button {{
+            background: var(--acm-secondary-button-background);
+            color: var(--acm-secondary-button-text) !important;
+            border: 1px solid var(--acm-secondary-button-border);
+        }}
+
+        .stButton > button[kind="secondary"] *,
+        .stButton > button[kind="secondary"] p,
+        .stButton > button[kind="secondary"] span,
+        .stButton > button[kind="tertiary"] *,
+        .stDownloadButton > button * {{
+            color: var(--acm-secondary-button-text) !important;
+            opacity: 1;
+        }}
+
+        .stButton > button[kind="secondary"]:hover,
+        .stButton > button[kind="tertiary"]:hover,
+        .stDownloadButton > button:hover {{
+            background: var(--acm-secondary-button-hover);
+            color: var(--acm-secondary-button-hover-text) !important;
+        }}
+
+        .stButton > button[kind="secondary"]:hover *,
+        .stButton > button[kind="tertiary"]:hover *,
+        .stDownloadButton > button:hover * {{
+            color: var(--acm-secondary-button-hover-text) !important;
+        }}
+
+        .stButton > button:focus-visible,
+        .stDownloadButton > button:focus-visible {{
+            outline: 2px solid var(--acm-accent);
+            outline-offset: 2px;
+        }}
+
+        [data-testid="stLinkButton"] a {{
+            min-height: 44px;
+            border-radius: 10px;
+            background: var(--acm-secondary-button-background);
+            color: var(--acm-secondary-button-text) !important;
+            border: 1px solid var(--acm-secondary-button-border);
+            font-weight: 600;
+        }}
+
+        [data-testid="stLinkButton"] a:hover {{
+            background: var(--acm-secondary-button-hover);
+            color: var(--acm-secondary-button-hover-text) !important;
+        }}
+
+        [data-testid="stLinkButton"] a:focus-visible {{
             outline: 2px solid var(--acm-accent);
             outline-offset: 2px;
         }}
@@ -431,7 +591,7 @@ def apply_theme() -> str:
         }}
 
         .acm-page-header h1 {{
-            font-size: 30px;
+            font-size: 34px;
             line-height: 1.2;
             margin: 0 0 7px 0;
         }}
@@ -440,6 +600,57 @@ def apply_theme() -> str:
             color: var(--acm-secondary);
             margin: 0;
             font-size: 15px;
+        }}
+
+        .acm-section-intro {{
+            margin: 30px 0 14px;
+        }}
+
+        .acm-section-intro h2 {{
+            color: var(--acm-primary);
+            font-size: 23px;
+            line-height: 1.3;
+            margin: 0 0 5px;
+        }}
+
+        .acm-section-intro p {{
+            color: var(--acm-secondary);
+            font-size: 14px;
+            margin: 0;
+        }}
+
+        .acm-step-card {{
+            min-height: 182px;
+            padding: 21px 22px;
+            background: var(--acm-surface);
+            border: 1px solid var(--acm-border);
+            border-radius: 14px;
+            box-shadow: 0 5px 18px rgba(22, 32, 55, 0.045);
+        }}
+
+        .acm-step-number {{
+            display: inline-grid;
+            place-items: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: var(--acm-secondary-button-background);
+            color: var(--acm-accent);
+            font-size: 12px;
+            font-weight: 750;
+        }}
+
+        .acm-step-card h3 {{
+            margin: 16px 0 6px;
+            color: var(--acm-primary);
+            font-size: 18px;
+        }}
+
+        .acm-step-card p {{
+            margin: 0;
+            color: var(--acm-secondary);
+            font-size: 14px;
+            line-height: 1.6;
         }}
 
         .acm-hero {{
@@ -553,7 +764,7 @@ def apply_theme() -> str:
             }}
 
             .acm-page-header h1 {{
-                font-size: 24px;
+                font-size: 27px;
             }}
 
             .acm-hero {{
@@ -573,6 +784,10 @@ def apply_theme() -> str:
 
             .acm-hero h2 {{
                 font-size: 21px;
+            }}
+
+            .acm-step-card {{
+                min-height: auto;
             }}
         }}
         </style>

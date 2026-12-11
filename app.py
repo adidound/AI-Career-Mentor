@@ -312,14 +312,14 @@ def get_theme_plot_colors() -> dict:
     theme_name = st.session_state.get("theme", "Light")
     if theme_name == "Dark":
         return {
-            "text": "#E5E7EB",
-            "grid": "#38465A",
-            "paper": "#111827",
-            "plot": "#111827",
+            "text": "#F8FAFC",
+            "grid": "#334155",
+            "paper": "#0B1120",
+            "plot": "#172337",
         }
     return {
-        "text": "#334155",
-        "grid": "#DDE3EC",
+        "text": "#0F172A",
+        "grid": "#CBD5E1",
         "paper": "#FFFFFF",
         "plot": "#FFFFFF",
     }
@@ -449,20 +449,53 @@ def render_onboarding() -> None:
         "the skills that set you apart, and see what to build next.",
         "WELCOME TO AI CAREER MENTOR",
     )
-    st.markdown("### A clearer path, built around you")
-    first, second, third = st.columns(3)
+    st.markdown(
+        """
+        <div class="acm-section-intro">
+            <h2>A clearer path, built around you</h2>
+            <p>Move from your current strengths to practical next steps.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    first, second, third = st.columns(3, gap="large")
     with first:
-        st.markdown("#### 01 · Discover")
-        st.write("Explore career families and roles ranked from your profile.")
+        st.markdown(
+            """
+            <article class="acm-step-card">
+                <span class="acm-step-number">01</span>
+                <h3>Discover</h3>
+                <p>Explore career families and roles ranked from your profile.</p>
+            </article>
+            """,
+            unsafe_allow_html=True,
+        )
     with second:
-        st.markdown("#### 02 · Understand")
-        st.write("See where your existing skills align and where gaps remain.")
+        st.markdown(
+            """
+            <article class="acm-step-card">
+                <span class="acm-step-number">02</span>
+                <h3>Understand</h3>
+                <p>See where your existing skills align and where gaps remain.</p>
+            </article>
+            """,
+            unsafe_allow_html=True,
+        )
     with third:
-        st.markdown("#### 03 · Develop")
-        st.write("Use prioritized learning targets to guide your next steps.")
+        st.markdown(
+            """
+            <article class="acm-step-card">
+                <span class="acm-step-number">03</span>
+                <h3>Develop</h3>
+                <p>Use prioritized learning targets to guide your next steps.</p>
+            </article>
+            """,
+            unsafe_allow_html=True,
+        )
     st.button(
         "Create your profile",
         type="primary",
+        width="stretch",
         on_click=navigate_to,
         args=("My Profile",),
         key="onboarding_profile",
